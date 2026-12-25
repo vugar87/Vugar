@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Kadro Sayım</string>
+    <string name="nav_matrix">Tablo</string>
+    <string name="nav_summary">Özet</string>
+    <string name="nav_settings">Ayarlar</string>
+    <string name="export_excel">Excel\'e Aktar</string>
+    <string name="share_excel">Excel Paylaş</string>
+    <string name="today">Bugün</string>
+    <string name="total">Total</string>
+    <string name="grand_total">Genel Toplam</string>
+</resources>
