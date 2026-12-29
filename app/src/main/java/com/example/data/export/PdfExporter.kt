@@ -75,7 +75,7 @@ object PdfExporter {
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
                 textAlign = Paint.Align.LEFT
             }
-            canvas.drawText("Kadro Sayım — $monthTitle ($daysInMonth Gün)", marginX + 16f, marginTop + 25f, textPaint)
+            canvas.drawText("IDOB Sayılar — $monthTitle ($daysInMonth Gün)", marginX + 16f, marginTop + 25f, textPaint)
 
             textPaint.apply {
                 color = Color.argb(215, 255, 255, 255)
@@ -278,7 +278,225 @@ object PdfExporter {
                 typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
                 textAlign = Paint.Align.LEFT
             }
-            canvas.drawText("Kadro Sayım • $monthTitle • ${members.size} Kişilik Çizelge", marginX, PAGE_HEIGHT - 16f, textPaint)
+            canvas.drawText("IDOB Sayılar • $monthTitle • ${members.size} Kişilik Çizelge", marginX, PAGE_HEIGHT - 16f, textPaint)
+
+            document.finishPage(page)
+            document.writeTo(outputStream)
+        } finally {
+            document.close()
+        }
+    }
+
+    /**
+     * Generates a portrait A4 summary PDF containing only each person's cumulative
+     * totals up to the last recorded day (no daily grid, no combined grand total row).
+     */
+    fun writeSummaryPdf(
+        outputStream: OutputStream,
+        rangeLabel: String,
+        rows: List<com.example.ui.state.MemberSummaryRow>
+    ) {
+        val pageW = 595 // A4 portrait width
+        val pageH = 842 // A4 portrait height
+        val document = PdfDocument()
+        try {
+            val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, 1).create()
+            val page = document.startPage(pageInfo)
+            val canvas = page.canvas
+
+            val marginX = 36f
+            val marginTop = 36f
+            val contentW = pageW - marginX * 2
+
+            val pineColor = Color.rgb(15, 107, 92)       // #0F6B5C
+            val darkPineColor = Color.rgb(10, 79, 68)    // #0A4F44
+            val totalBg = Color.rgb(248, 231, 221)       // #F8E7DD
+            val totalText = Color.rgb(125, 52, 17)       // #7D3411
+            val stripeBg = Color.rgb(248, 246, 240)      // #F8F6F0
+            val trackBg = Color.rgb(228, 231, 229)
+            val gridLineColor = Color.rgb(210, 206, 198)
+            val inkColor = Color.rgb(26, 34, 32)
+            val mutedColor = Color.rgb(105, 118, 115)
+
+            canvas.drawColor(Color.WHITE)
+
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 0.7f
+                color = gridLineColor
+            }
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+            // Header Banner
+            val bannerH = 68f
+            fillPaint.color = pineColor
+            canvas.drawRoundRect(
+                RectF(marginX, marginTop, marginX + contentW, marginTop + bannerH),
+                10f,
+                10f,
+                fillPaint
+            )
+
+            textPaint.apply {
+                color = Color.WHITE
+                textSize = 19f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.LEFT
+            }
+            canvas.drawText("IDOB Sayılar — Kişi Toplamları", marginX + 20f, marginTop + 31f, textPaint)
+
+            textPaint.apply {
+                color = Color.argb(220, 255, 255, 255)
+                textSize = 11f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            }
+            canvas.drawText("Genel • $rangeLabel", marginX + 20f, marginTop + 50f, textPaint)
+
+            // Table geometry
+            val tableTop = marginTop + bannerH + 22f
+            val colNo = 34f
+            val colName = 165f
+            val colActive = 68f
+            val colSingle = 52f
+            val colDouble = 52f
+            val colLast = 86f
+            val colTotal = contentW - (colNo + colName + colActive + colSingle + colDouble + colLast)
+
+            val headerH = 34f
+            fillPaint.color = darkPineColor
+            canvas.drawRect(marginX, tableTop, marginX + contentW, tableTop + headerH, fillPaint)
+
+            val headerY = tableTop + headerH / 2f + 4f
+            textPaint.apply {
+                color = Color.WHITE
+                textSize = 9.5f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                textAlign = Paint.Align.CENTER
+            }
+            var hx = marginX
+            canvas.drawText("No", hx + colNo / 2f, headerY, textPaint)
+            hx += colNo
+            textPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText("Kişi", hx + 10f, headerY, textPaint)
+            hx += colName
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("Aktif Gün", hx + colActive / 2f, headerY, textPaint)
+            hx += colActive
+            canvas.drawText("Tek (1)", hx + colSingle / 2f, headerY, textPaint)
+            hx += colSingle
+            canvas.drawText("Çift (2)", hx + colDouble / 2f, headerY, textPaint)
+            hx += colDouble
+            canvas.drawText("Son Kayıt", hx + colLast / 2f, headerY, textPaint)
+            hx += colLast
+            fillPaint.color = Color.argb(55, 0, 0, 0)
+            canvas.drawRect(hx, tableTop, hx + colTotal, tableTop + headerH, fillPaint)
+            canvas.drawText("Toplam", hx + colTotal / 2f, headerY, textPaint)
+
+            val maxTotal = rows.maxOfOrNull { it.total } ?: 0
+            val rowH = 44f
+            var curY = tableTop + headerH
+
+            rows.forEachIndexed { idx, row ->
+                val baseBg = if (idx % 2 == 0) Color.WHITE else stripeBg
+                fillPaint.color = baseBg
+                canvas.drawRect(marginX, curY, marginX + contentW - colTotal, curY + rowH, fillPaint)
+
+                fillPaint.color = if (row.total > 0) totalBg else baseBg
+                canvas.drawRect(marginX + contentW - colTotal, curY, marginX + contentW, curY + rowH, fillPaint)
+
+                val midY = curY + rowH / 2f + 3.5f
+                var cx = marginX
+
+                // No
+                textPaint.apply {
+                    color = mutedColor
+                    textSize = 10f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText("${idx + 1}", cx + colNo / 2f, midY, textPaint)
+                canvas.drawRect(cx, curY, cx + colNo, curY + rowH, strokePaint)
+                cx += colNo
+
+                // Name + subtle progress bar
+                textPaint.apply {
+                    color = inkColor
+                    textSize = 11.5f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.LEFT
+                }
+                canvas.drawText(row.member.name.take(20), cx + 10f, curY + 21f, textPaint)
+                val barLeft = cx + 10f
+                val barRight = cx + colName - 14f
+                val barTop = curY + 28f
+                val barBottom = curY + 32.5f
+                fillPaint.color = trackBg
+                canvas.drawRoundRect(RectF(barLeft, barTop, barRight, barBottom), 2.5f, 2.5f, fillPaint)
+                if (maxTotal > 0 && row.total > 0) {
+                    val ratio = (row.total.toFloat() / maxTotal.toFloat()).coerceIn(0.05f, 1f)
+                    fillPaint.color = pineColor
+                    canvas.drawRoundRect(
+                        RectF(barLeft, barTop, barLeft + (barRight - barLeft) * ratio, barBottom),
+                        2.5f,
+                        2.5f,
+                        fillPaint
+                    )
+                }
+                canvas.drawRect(cx, curY, cx + colName, curY + rowH, strokePaint)
+                cx += colName
+
+                // Active days
+                textPaint.apply {
+                    color = if (row.activeDays > 0) inkColor else mutedColor
+                    textSize = 10.5f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(row.activeDays.toString(), cx + colActive / 2f, midY, textPaint)
+                canvas.drawRect(cx, curY, cx + colActive, curY + rowH, strokePaint)
+                cx += colActive
+
+                // Single days
+                canvas.drawText(row.singleCountDays.toString(), cx + colSingle / 2f, midY, textPaint)
+                canvas.drawRect(cx, curY, cx + colSingle, curY + rowH, strokePaint)
+                cx += colSingle
+
+                // Double days
+                canvas.drawText(row.doubleCountDays.toString(), cx + colDouble / 2f, midY, textPaint)
+                canvas.drawRect(cx, curY, cx + colDouble, curY + rowH, strokePaint)
+                cx += colDouble
+
+                // Last recorded date
+                textPaint.apply {
+                    color = mutedColor
+                    textSize = 9.5f
+                }
+                canvas.drawText(row.lastRecordedDate?.formattedShort() ?: "—", cx + colLast / 2f, midY, textPaint)
+                canvas.drawRect(cx, curY, cx + colLast, curY + rowH, strokePaint)
+                cx += colLast
+
+                // Total
+                textPaint.apply {
+                    color = if (row.total > 0) totalText else mutedColor
+                    textSize = 13f
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                canvas.drawText(row.total.toString(), cx + colTotal / 2f, midY + 1f, textPaint)
+                canvas.drawRect(cx, curY, cx + colTotal, curY + rowH, strokePaint)
+
+                curY += rowH
+            }
+
+            // Footer caption (NO Genel Toplam row)
+            textPaint.apply {
+                color = mutedColor
+                textSize = 8.5f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                textAlign = Paint.Align.LEFT
+            }
+            canvas.drawText("IDOB Sayılar • Kişi Bazlı Toplam Özet Raporu • $rangeLabel", marginX, pageH - 26f, textPaint)
 
             document.finishPage(page)
             document.writeTo(outputStream)

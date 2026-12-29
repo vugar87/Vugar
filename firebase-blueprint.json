@@ -1,0 +1,183 @@
+{
+  "entities": {
+    "UserSyncMeta": {
+      "title": "UserSyncMeta",
+      "description": "Private owner metadata mapping an authenticated Google account to its active unlisted share board ID.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID matching request.auth.uid."
+        },
+        "shareId": {
+          "type": "string",
+          "description": "Unlisted URL-safe board identifier shared with read-only viewers."
+        },
+        "shareEnabled": {
+          "type": "boolean",
+          "description": "Whether the read-only viewer link is currently active."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "shareId", "shareEnabled", "createdAt", "updatedAt"]
+    },
+    "SharedBoard": {
+      "title": "SharedBoard",
+      "description": "Non-PII live summary board read by Safari/web viewers using an unlisted shareId.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Authenticated owner UID matching request.auth.uid."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title for the board (e.g., IDOB Sayılar)."
+        },
+        "shareEnabled": {
+          "type": "boolean",
+          "description": "Controls public read-only access for unauthenticated viewers."
+        },
+        "members": {
+          "type": "array",
+          "description": "Ordered list (max 20) of team member objects {id, name, displayOrder}."
+        },
+        "monthKeys": {
+          "type": "array",
+          "description": "Sorted list (max 120) of YYYY-MM keys that have active entries."
+        },
+        "memberTotals": {
+          "type": "object",
+          "description": "Map of stringified memberId to all-time total count."
+        },
+        "memberActiveDays": {
+          "type": "object",
+          "description": "Map of stringified memberId to all-time active day count."
+        },
+        "memberSingleDays": {
+          "type": "object",
+          "description": "Map of stringified memberId to count of days with value 1."
+        },
+        "memberDoubleDays": {
+          "type": "object",
+          "description": "Map of stringified memberId to count of days with value 2."
+        },
+        "allTimeGrandTotal": {
+          "type": "integer",
+          "description": "Cumulative sum of all recorded work marks."
+        },
+        "allTimeActiveDays": {
+          "type": "integer",
+          "description": "Count of distinct dates with at least one recorded mark."
+        },
+        "allTimeFirstDate": {
+          "type": "string",
+          "description": "Optional YYYY-MM-DD earliest recorded date."
+        },
+        "allTimeLastDate": {
+          "type": "string",
+          "description": "Optional YYYY-MM-DD latest recorded date."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "title",
+        "shareEnabled",
+        "members",
+        "monthKeys",
+        "memberTotals",
+        "memberActiveDays",
+        "memberSingleDays",
+        "memberDoubleDays",
+        "allTimeGrandTotal",
+        "allTimeActiveDays",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedMonth": {
+      "title": "SharedMonth",
+      "description": "Single month matrix document containing non-zero daily counts for each member.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Denormalized owner UID matching parent SharedBoard ownerUid."
+        },
+        "year": {
+          "type": "integer",
+          "description": "Four-digit year (2000..2100)."
+        },
+        "month": {
+          "type": "integer",
+          "description": "Month number (1..12)."
+        },
+        "daysInMonth": {
+          "type": "integer",
+          "description": "Number of calendar days in the month (28..31)."
+        },
+        "grandTotal": {
+          "type": "integer",
+          "description": "Total count across all members in this month."
+        },
+        "counts": {
+          "type": "object",
+          "description": "Map of '<memberId>_<day>' keys to count (1 or 2)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "year",
+        "month",
+        "daysInMonth",
+        "grandTotal",
+        "counts",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSyncMeta" },
+      "description": "Private owner sync metadata (active shareId and sharing status)."
+    },
+    "/sharedBoards/{shareId}": {
+      "schema": { "$ref": "#/entities/SharedBoard" },
+      "description": "Unlisted read-only summary board shared with iPhone/web viewers."
+    },
+    "/sharedBoards/{shareId}/months/{monthKey}": {
+      "schema": { "$ref": "#/entities/SharedMonth" },
+      "description": "Monthly matrix data keyed by YYYY-MM under a shared board."
+    }
+  }
+}

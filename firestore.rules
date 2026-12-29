@@ -1,0 +1,240 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShareId(id) {
+      return id is string &&
+             id.size() >= 12 &&
+             id.size() <= 64 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMonthKey(monthKey) {
+      return monthKey is string &&
+             monthKey.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserSyncMeta(data) {
+      return data.userId is string &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             isValidShareId(data.shareId) &&
+             data.shareEnabled is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSharedBoard(data) {
+      return data.ownerUid is string &&
+             data.ownerUid.size() >= 1 &&
+             data.ownerUid.size() <= 128 &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 60 &&
+             data.shareEnabled is bool &&
+             data.members is list &&
+             data.members.size() <= 20 &&
+             (data.members.size() == 0 || data.members[0] is map) &&
+             data.monthKeys is list &&
+             data.monthKeys.size() <= 120 &&
+             (data.monthKeys.size() == 0 || data.monthKeys[0] is string) &&
+             data.memberTotals is map &&
+             data.memberTotals.size() <= 20 &&
+             data.memberActiveDays is map &&
+             data.memberActiveDays.size() <= 20 &&
+             data.memberSingleDays is map &&
+             data.memberSingleDays.size() <= 20 &&
+             data.memberDoubleDays is map &&
+             data.memberDoubleDays.size() <= 20 &&
+             data.allTimeGrandTotal is int &&
+             data.allTimeGrandTotal >= 0 &&
+             data.allTimeGrandTotal <= 1000000 &&
+             data.allTimeActiveDays is int &&
+             data.allTimeActiveDays >= 0 &&
+             data.allTimeActiveDays <= 50000 &&
+             (!('allTimeFirstDate' in data) || (data.allTimeFirstDate is string && data.allTimeFirstDate.size() <= 16)) &&
+             (!('allTimeLastDate' in data) || (data.allTimeLastDate is string && data.allTimeLastDate.size() <= 16)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSharedMonth(data) {
+      return data.ownerUid is string &&
+             data.ownerUid.size() >= 1 &&
+             data.ownerUid.size() <= 128 &&
+             data.year is int &&
+             data.year >= 2000 &&
+             data.year <= 2100 &&
+             data.month is int &&
+             data.month >= 1 &&
+             data.month <= 12 &&
+             data.daysInMonth is int &&
+             data.daysInMonth >= 28 &&
+             data.daysInMonth <= 31 &&
+             data.grandTotal is int &&
+             data.grandTotal >= 0 &&
+             data.grandTotal <= 100000 &&
+             data.counts is map &&
+             data.counts.size() <= 700 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // Private owner sync metadata (no PII stored)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserSyncMeta(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'shareId', 'shareEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'shareId', 'shareEnabled', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() &&
+                       isValidUserSyncMeta(incoming()) &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().keys().hasOnly(['userId', 'shareId', 'shareEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['shareId', 'shareEnabled', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // Unlisted read-only shared boards (no anonymous listing; single-doc get only when shareEnabled == true)
+    match /sharedBoards/{shareId} {
+      allow get: if isValidShareId(shareId) && (
+        (resource == null && isSignedIn()) ||
+        (resource != null && (
+          existing().shareEnabled == true ||
+          (isSignedIn() && existing().ownerUid == request.auth.uid)
+        ))
+      );
+
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidShareId(shareId) &&
+                       isValidSharedBoard(incoming()) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'title', 'shareEnabled', 'members', 'monthKeys',
+                         'memberTotals', 'memberActiveDays', 'memberSingleDays', 'memberDoubleDays',
+                         'allTimeGrandTotal', 'allTimeActiveDays', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'title', 'shareEnabled', 'members', 'monthKeys',
+                         'memberTotals', 'memberActiveDays', 'memberSingleDays', 'memberDoubleDays',
+                         'allTimeGrandTotal', 'allTimeActiveDays', 'allTimeFirstDate', 'allTimeLastDate',
+                         'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isSignedIn() &&
+                       isValidSharedBoard(incoming()) &&
+                       isValidShareId(shareId) &&
+                       existing().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'title', 'shareEnabled', 'members', 'monthKeys',
+                         'memberTotals', 'memberActiveDays', 'memberSingleDays', 'memberDoubleDays',
+                         'allTimeGrandTotal', 'allTimeActiveDays', 'allTimeFirstDate', 'allTimeLastDate',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'shareEnabled', 'members', 'monthKeys',
+                         'memberTotals', 'memberActiveDays', 'memberSingleDays', 'memberDoubleDays',
+                         'allTimeGrandTotal', 'allTimeActiveDays', 'allTimeFirstDate', 'allTimeLastDate',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       isValidShareId(shareId) &&
+                       existing().ownerUid == request.auth.uid;
+
+      // Monthly matrix subcollection — inherits read-only gate from parent SharedBoard
+      match /months/{monthKey} {
+        allow get: if isValidShareId(shareId) &&
+                      isValidMonthKey(monthKey) &&
+                      (
+                        (isSignedIn() && (resource == null || existing().ownerUid == request.auth.uid)) ||
+                        (
+                          exists(/databases/$(database)/documents/sharedBoards/$(shareId)) &&
+                          get(/databases/$(database)/documents/sharedBoards/$(shareId)).data.shareEnabled == true
+                        )
+                      );
+
+        allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+
+        allow create: if isSignedIn() &&
+                         isValidShareId(shareId) &&
+                         isValidMonthKey(monthKey) &&
+                         isValidSharedMonth(incoming()) &&
+                         incoming().ownerUid == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'ownerUid', 'year', 'month', 'daysInMonth', 'grandTotal', 'counts', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'ownerUid', 'year', 'month', 'daysInMonth', 'grandTotal', 'counts', 'createdAt', 'updatedAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/sharedBoards/$(shareId)) &&
+                         get(/databases/$(database)/documents/sharedBoards/$(shareId)).data.ownerUid == request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidSharedMonth(incoming()) &&
+                         isValidShareId(shareId) &&
+                         isValidMonthKey(monthKey) &&
+                         existing().ownerUid == request.auth.uid &&
+                         incoming().ownerUid == existing().ownerUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().keys().hasOnly([
+                           'ownerUid', 'year', 'month', 'daysInMonth', 'grandTotal', 'counts', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'year', 'month', 'daysInMonth', 'grandTotal', 'counts', 'updatedAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/sharedBoards/$(shareId)) &&
+                         get(/databases/$(database)/documents/sharedBoards/$(shareId)).data.ownerUid == request.auth.uid;
+
+        allow delete: if isSignedIn() &&
+                         isValidShareId(shareId) &&
+                         isValidMonthKey(monthKey) &&
+                         existing().ownerUid == request.auth.uid;
+      }
+    }
+  }
+}

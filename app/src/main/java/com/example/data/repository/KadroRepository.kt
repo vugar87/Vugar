@@ -16,8 +16,10 @@ class KadroRepository(
 ) {
     val members: Flow<List<TeamMemberEntity>> = dao.observeMembers()
     val totalNonZeroRecords: Flow<Int> = dao.observeTotalNonZeroRecords()
+    val allNonZeroEntries: Flow<List<WorkEntryEntity>> = dao.observeAllNonZeroEntries()
     val themeMode: Flow<ThemeMode> = preferences.themeMode
     val cellTapMode: Flow<CellTapMode> = preferences.cellTapMode
+    val summarySortModeName: Flow<String> = preferences.summarySortModeName
 
     fun observeEntriesForMonth(year: Int, month: Int): Flow<List<WorkEntryEntity>> =
         dao.observeEntriesForMonth(year, month)
@@ -62,6 +64,13 @@ class KadroRepository(
         dao.clearMonth(year, month)
     }
 
+    suspend fun getAllEntriesOnce(): List<WorkEntryEntity> =
+        dao.getAllEntriesOnce()
+
+    suspend fun clearAllEntries() {
+        dao.clearAllEntries()
+    }
+
     suspend fun applyParsedDays(
         year: Int,
         dayUpdates: List<Triple<Int, Int, Map<Int, Int>>>,
@@ -94,5 +103,9 @@ class KadroRepository(
 
     suspend fun setCellTapMode(mode: CellTapMode) {
         preferences.setCellTapMode(mode)
+    }
+
+    suspend fun setSummarySortModeName(name: String) {
+        preferences.setSummarySortModeName(name)
     }
 }

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Kadro Sayım"
+rootProject.name = "IDOB Sayılar"
 
 include(":app")

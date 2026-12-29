@@ -27,8 +27,6 @@ import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.ButtonDefaults
@@ -45,7 +43,10 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.export.DateUtils
 import com.example.data.local.CellTapMode
 import com.example.data.local.TeamMemberEntity
+import com.example.ui.components.ExportFormatDialog
 import com.example.ui.components.MonthYearSelectorBar
 import com.example.ui.state.KadroUiState
 import com.example.ui.theme.JetBrainsMono
@@ -86,6 +88,7 @@ fun MatrixScreen(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onExportExcel: () -> Unit,
+    onExportPdf: () -> Unit,
     onSharePdf: () -> Unit,
     onShareExcel: () -> Unit,
     modifier: Modifier = Modifier
@@ -96,6 +99,7 @@ fun MatrixScreen(
     val scope = rememberCoroutineScope()
     val ledger = LocalLedgerColors.current
     val haptics = LocalHapticFeedback.current
+    var showExportDialog by rememberSaveable { mutableStateOf(false) }
 
     // Gently scroll to today when opening the current month
     LaunchedEffect(state.selectedYear, state.selectedMonth) {
@@ -125,7 +129,7 @@ fun MatrixScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Compact utility strip: Tap mode switch, Today jump, Grand Total badge
+        // Compact utility strip: Tap mode switch, Today jump, Undo/Redo
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -488,13 +492,13 @@ fun MatrixScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Subtle hint & quick PDF / Excel actions bar
+        // Subtle hint & single unified PDF / Excel export button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
                 text = if (state.cellTapMode == CellTapMode.QUICK_INCREMENT) {
@@ -510,62 +514,40 @@ fun MatrixScreen(
             )
 
             FilledTonalButton(
-                onClick = onSharePdf,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                ),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("matrix_share_pdf_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PictureAsPdf,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = "PDF",
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
-
-            FilledTonalButton(
-                onClick = onExportExcel,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                onClick = { showExportDialog = true },
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 ),
                 modifier = Modifier
                     .height(48.dp)
-                    .testTag("matrix_export_excel_button")
+                    .testTag("matrix_export_button")
             ) {
                 Icon(
                     imageVector = Icons.Rounded.FileDownload,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(5.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Excel",
+                    text = "Dışa Aktar",
                     style = MaterialTheme.typography.labelLarge
                 )
             }
-
-            IconButton(
-                onClick = onShareExcel,
-                modifier = Modifier.testTag("matrix_share_excel_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = "Excel dosyasını paylaş",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
         }
+    }
+
+    if (showExportDialog) {
+        ExportFormatDialog(
+            title = "Tabloyu Dışa Aktar",
+            subtitle = "${state.monthTitle} aylık çizelge",
+            onDismiss = { showExportDialog = false },
+            onExportPdf = onExportPdf,
+            onSharePdf = onSharePdf,
+            onExportExcel = onExportExcel,
+            onShareExcel = onShareExcel
+        )
     }
 }
 

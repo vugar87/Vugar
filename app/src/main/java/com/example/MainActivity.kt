@@ -56,15 +56,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.cloud.CloudSyncRepository
+import com.example.data.cloud.attemptAutoSignIn
+import com.example.data.local.KadroDatabase
 import com.example.data.local.ThemeMode
+import com.example.data.local.ThemePreferences
 import com.example.ui.components.CellEditorDialog
 import com.example.ui.screens.MatrixScreen
 import com.example.ui.screens.PasteScheduleScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SummaryScreen
 import com.example.ui.state.AppTab
+import com.example.ui.state.CloudSyncViewModel
 import com.example.ui.state.KadroViewModel
 import com.example.ui.state.UiEvent
 import com.example.ui.theme.KadroSayimTheme
@@ -93,9 +102,45 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun KadroSayimApp(viewModel: KadroViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val cloudViewModel: CloudSyncViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                CloudSyncViewModel(
+                    dao = KadroDatabase.getInstance(app).kadroDao(),
+                    preferences = ThemePreferences(app),
+                    cloudRepository = CloudSyncRepository(app)
+                )
+            }
+        }
+    )
+    val cloudState by cloudViewModel.uiState.collectAsStateWithLifecycle()
     var currentTab by rememberSaveable { mutableStateOf(AppTab.MATRIX) }
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+
+    // Non-blocking silent sign-in check deferred until after initial window sync completes
+    // so CredentialManager never stalls MainActivity's first SurfaceSyncGroup transaction.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        kotlinx.coroutines.delay(1500L)
+        val credentialManager = CredentialManager.create(context)
+        attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            scope = this,
+            onAuthSuccess = { },
+            onUnauthenticated = { }
+        )
+    }
+
+    LaunchedEffect(cloudViewModel) {
+        cloudViewModel.messages.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
 
     // SAF Document launchers — zero storage permissions needed
     val excelCreateLauncher = rememberLauncherForActivityResult(
@@ -113,6 +158,24 @@ private fun KadroSayimApp(viewModel: KadroViewModel) {
     ) { uri ->
         if (uri != null) {
             viewModel.exportPdfToUri(uri)
+        }
+    }
+
+    val summaryExcelCreateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportSummaryExcelToUri(uri)
+        }
+    }
+
+    val summaryPdfCreateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportSummaryPdfToUri(uri)
         }
     }
 
@@ -270,6 +333,9 @@ private fun KadroSayimApp(viewModel: KadroViewModel) {
                                 onExportExcel = {
                                     excelCreateLauncher.launch(viewModel.currentExcelFileName())
                                 },
+                                onExportPdf = {
+                                    pdfCreateLauncher.launch(viewModel.currentPdfFileName())
+                                },
                                 onSharePdf = viewModel::sharePdf,
                                 onShareExcel = viewModel::shareExcel
                             )
@@ -284,17 +350,18 @@ private fun KadroSayimApp(viewModel: KadroViewModel) {
 
                             AppTab.SUMMARY -> SummaryScreen(
                                 state = state,
+                                onSelectScope = viewModel::setSummaryScope,
                                 onStepMonth = viewModel::stepMonth,
                                 onSelectMonthYear = viewModel::selectMonthYear,
                                 onSelectSortMode = viewModel::setSortMode,
                                 onExportExcel = {
-                                    excelCreateLauncher.launch(viewModel.currentExcelFileName())
+                                    summaryExcelCreateLauncher.launch(viewModel.currentSummaryExcelFileName())
                                 },
-                                onShareExcel = viewModel::shareExcel,
+                                onShareExcel = viewModel::shareSummaryExcel,
                                 onExportPdf = {
-                                    pdfCreateLauncher.launch(viewModel.currentPdfFileName())
+                                    summaryPdfCreateLauncher.launch(viewModel.currentSummaryPdfFileName())
                                 },
-                                onSharePdf = viewModel::sharePdf
+                                onSharePdf = viewModel::shareSummaryPdf
                             )
 
                             AppTab.SETTINGS -> SettingsScreen(
@@ -302,6 +369,7 @@ private fun KadroSayimApp(viewModel: KadroViewModel) {
                                 onSetThemeMode = viewModel::setThemeMode,
                                 onSetCellTapMode = viewModel::setCellTapMode,
                                 onUpdateMemberName = viewModel::updateMemberName,
+                                onReorderMembers = viewModel::reorderRoster,
                                 onResetRosterToDefaults = viewModel::resetRosterToDefaults,
                                 onExportJsonBackup = {
                                     backupExportLauncher.launch(viewModel.currentBackupFileName())
@@ -309,7 +377,14 @@ private fun KadroSayimApp(viewModel: KadroViewModel) {
                                 onImportJsonBackup = {
                                     backupImportLauncher.launch(arrayOf("application/json", "*/*"))
                                 },
-                                onClearSelectedMonth = viewModel::clearSelectedMonth
+                                onClearSelectedMonth = viewModel::clearSelectedMonth,
+                                onClearAllEntries = viewModel::clearAllEntries,
+                                cloudState = cloudState,
+                                onCloudSyncNow = cloudViewModel::syncNow,
+                                onCloudSetShareEnabled = cloudViewModel::setShareEnabled,
+                                onCloudRotateShareLink = cloudViewModel::rotateShareLink,
+                                onCloudSaveViewerBaseUrl = cloudViewModel::setViewerBaseUrl,
+                                onCloudMessage = cloudViewModel::notifyMessage
                             )
                         }
                     }

@@ -45,6 +45,100 @@ object XlsxExporter {
         }
     }
 
+    fun writeSummaryWorkbook(
+        outputStream: OutputStream,
+        rangeLabel: String,
+        rows: List<com.example.ui.state.MemberSummaryRow>
+    ) {
+        val safeSheetName = sanitizeSheetName("Toplam Özet")
+        ZipOutputStream(outputStream).use { zip ->
+            zip.putUtf8("[Content_Types].xml", contentTypesXml())
+            zip.putUtf8("_rels/.rels", rootRelsXml())
+            zip.putUtf8("xl/workbook.xml", workbookXml(safeSheetName))
+            zip.putUtf8("xl/_rels/workbook.xml.rels", workbookRelsXml())
+            zip.putUtf8("xl/styles.xml", stylesXml())
+            zip.putUtf8(
+                "xl/worksheets/sheet1.xml",
+                summarySheetXml(rangeLabel = rangeLabel, rows = rows)
+            )
+        }
+    }
+
+    private fun summarySheetXml(
+        rangeLabel: String,
+        rows: List<com.example.ui.state.MemberSummaryRow>
+    ): String {
+        val sb = StringBuilder(8192)
+        sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+        sb.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
+
+        sb.append("""<sheetViews><sheetView tabSelected="1" workbookViewId="0">""")
+        sb.append("""<pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/>""")
+        sb.append("""</sheetView></sheetViews>""")
+
+        // Columns: A=No, B=Kişi, C=Toplam, D=Aktif Gün, E=Tek (1), F=Çift (2), G=Son Kayıt
+        sb.append("<cols>")
+        sb.append("""<col min="1" max="1" width="6" customWidth="1"/>""")
+        sb.append("""<col min="2" max="2" width="22" customWidth="1"/>""")
+        sb.append("""<col min="3" max="3" width="12" customWidth="1"/>""")
+        sb.append("""<col min="4" max="4" width="12" customWidth="1"/>""")
+        sb.append("""<col min="5" max="5" width="10" customWidth="1"/>""")
+        sb.append("""<col min="6" max="6" width="10" customWidth="1"/>""")
+        sb.append("""<col min="7" max="7" width="16" customWidth="1"/>""")
+        sb.append("</cols>")
+
+        sb.append("<sheetData>")
+
+        // Row 1: Title banner
+        sb.append("""<row r="1" ht="30" customHeight="1">""")
+        sb.append(inlineStrCell("A1", "IDOB Sayılar — Genel Kişi Toplamları", style = 1))
+        for (c in 1..6) {
+            sb.append("""<c r="${colLetter(c)}1" s="1"/>""")
+        }
+        sb.append("</row>")
+
+        // Row 2: Range subtitle
+        sb.append("""<row r="2" ht="19" customHeight="1">""")
+        sb.append(inlineStrCell("A2", "Tarih aralığı: $rangeLabel", style = 0))
+        sb.append("</row>")
+
+        // Row 3: Headers
+        sb.append("""<row r="3" ht="26" customHeight="1">""")
+        sb.append(inlineStrCell("A3", "No", style = 2))
+        sb.append(inlineStrCell("B3", "Kişi", style = 3))
+        sb.append(inlineStrCell("C3", "Toplam", style = 2))
+        sb.append(inlineStrCell("D3", "Aktif Gün", style = 2))
+        sb.append(inlineStrCell("E3", "Tek (1)", style = 2))
+        sb.append(inlineStrCell("F3", "Çift (2)", style = 2))
+        sb.append(inlineStrCell("G3", "Son Kayıt", style = 2))
+        sb.append("</row>")
+
+        // Member rows (NO bottom Genel Toplam row)
+        rows.forEachIndexed { idx, row ->
+            val r = 4 + idx
+            sb.append("""<row r="$r" ht="22" customHeight="1">""")
+            sb.append(numCell("A$r", idx + 1, style = 4))
+            sb.append(inlineStrCell("B$r", row.member.name, style = 5))
+            sb.append(numCell("C$r", row.total, style = if (row.total > 0) 8 else 6))
+            sb.append(numCell("D$r", row.activeDays, style = if (row.activeDays > 0) 7 else 6))
+            sb.append(numCell("E$r", row.singleCountDays, style = 6))
+            sb.append(numCell("F$r", row.doubleCountDays, style = 6))
+            sb.append(inlineStrCell("G$r", row.lastRecordedDate?.formattedFull() ?: "—", style = 4))
+            sb.append("</row>")
+        }
+
+        sb.append("</sheetData>")
+
+        sb.append("""<mergeCells count="2">""")
+        sb.append("""<mergeCell ref="A1:G1"/>""")
+        sb.append("""<mergeCell ref="A2:G2"/>""")
+        sb.append("""</mergeCells>""")
+
+        sb.append("""<pageMargins left="0.4" right="0.4" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>""")
+        sb.append("</worksheet>")
+        return sb.toString()
+    }
+
     private fun ZipOutputStream.putUtf8(name: String, content: String) {
         putNextEntry(ZipEntry(name))
         write(content.toByteArray(StandardCharsets.UTF_8))
@@ -251,7 +345,7 @@ object XlsxExporter {
 
         // Row 1: Title banner
         sb.append("""<row r="1" ht="30" customHeight="1">""")
-        sb.append(inlineStrCell("A1", "Kadro Sayım — $monthTitle ($daysInMonth Gün)", style = 1))
+        sb.append(inlineStrCell("A1", "IDOB Sayılar — $monthTitle ($daysInMonth Gün)", style = 1))
         for (c in 1..totalColIndex) {
             sb.append("""<c r="${colLetter(c)}1" s="1"/>""")
         }

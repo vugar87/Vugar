@@ -64,6 +64,15 @@ object DateUtils {
 
     fun monthYearTitle(year: Int, month: Int): String = "${monthName(month)} $year"
 
+    fun dayMonthYearTitle(year: Int, month: Int, day: Int): String =
+        "$day ${monthName(month)} $year"
+
+    fun dayMonthShort(month: Int, day: Int): String =
+        "$day ${monthShortName(month)}"
+
+    fun monthYearShort(year: Int, month: Int): String =
+        "${monthShortName(month)} ${year % 100}"
+
     fun excelFileName(year: Int, month: Int): String {
         val slug = fileSlugMonths.getOrElse(month - 1) { "ay" }
         return "kadro_sayim_${year}_${month.toString().padStart(2, '0')}_${slug}.xlsx"
@@ -73,6 +82,12 @@ object DateUtils {
         val slug = fileSlugMonths.getOrElse(month - 1) { "ay" }
         return "kadro_sayim_${year}_${month.toString().padStart(2, '0')}_${slug}.pdf"
     }
+
+    fun summaryExcelFileName(year: Int, month: Int, day: Int): String =
+        "kadro_ozet_toplam_${year}_${month.toString().padStart(2, '0')}_${day.toString().padStart(2, '0')}.xlsx"
+
+    fun summaryPdfFileName(year: Int, month: Int, day: Int): String =
+        "kadro_ozet_toplam_${year}_${month.toString().padStart(2, '0')}_${day.toString().padStart(2, '0')}.pdf"
 
     fun backupFileName(): String {
         val (y, m, d) = currentYearMonthDay()

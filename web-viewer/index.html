@@ -1,0 +1,1162 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F6B5C" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0F1514" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="IDOB Sayılar" />
+  <title>IDOB Sayılar — Canlı İzleyici</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-512.png" />
+  <style>
+    :root {
+      --bg: #F6F4EE;
+      --surface: #FFFFFF;
+      --surface-low: #FBF9F5;
+      --surface-container: #F2EFE8;
+      --primary: #0F6B5C;
+      --on-primary: #FFFFFF;
+      --primary-container: #D0ECE5;
+      --on-primary-container: #053830;
+      --secondary: #C86D3B;
+      --row-total-bg: #F8E7DD;
+      --on-row-total: #7D3411;
+      --cell-1: #D5EDE7;
+      --on-cell-1: #0A493E;
+      --cell-2: #6BBFAF;
+      --on-cell-2: #042D26;
+      --weekend: #F3EFE6;
+      --today-tint: #FFF3EC;
+      --today-badge: #C86D3B;
+      --row-stripe: #FAF8F3;
+      --text: #1A2220;
+      --muted: #566360;
+      --outline: #E4E0D6;
+      --error: #BA1A1A;
+      --error-bg: #FFDAD6;
+      --shadow: 0 2px 10px rgba(15, 40, 35, 0.05);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0F1514;
+        --surface: #161E1C;
+        --surface-low: #141B1A;
+        --surface-container: #1B2422;
+        --primary: #5FD1BA;
+        --on-primary: #00382E;
+        --primary-container: #144B41;
+        --on-primary-container: #B5F0E3;
+        --secondary: #F0A273;
+        --row-total-bg: #3A2417;
+        --on-row-total: #FFCBA8;
+        --cell-1: #17453C;
+        --on-cell-1: #A5E9DB;
+        --cell-2: #287364;
+        --on-cell-2: #E4FAF5;
+        --weekend: #1A2220;
+        --today-tint: #2B1F18;
+        --today-badge: #E28B56;
+        --row-stripe: #141B1A;
+        --text: #EAF0EE;
+        --muted: #9EB0AC;
+        --outline: #273330;
+        --error: #FFB4AB;
+        --error-bg: #541214;
+        --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0F1514;
+      --surface: #161E1C;
+      --surface-low: #141B1A;
+      --surface-container: #1B2422;
+      --primary: #5FD1BA;
+      --on-primary: #00382E;
+      --primary-container: #144B41;
+      --on-primary-container: #B5F0E3;
+      --secondary: #F0A273;
+      --row-total-bg: #3A2417;
+      --on-row-total: #FFCBA8;
+      --cell-1: #17453C;
+      --on-cell-1: #A5E9DB;
+      --cell-2: #287364;
+      --on-cell-2: #E4FAF5;
+      --weekend: #1A2220;
+      --today-tint: #2B1F18;
+      --today-badge: #E28B56;
+      --row-stripe: #141B1A;
+      --text: #EAF0EE;
+      --muted: #9EB0AC;
+      --outline: #273330;
+      --error: #FFB4AB;
+      --error-bg: #541214;
+      --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      padding-top: env(safe-area-inset-top);
+      padding-bottom: calc(env(safe-area-inset-bottom) + 74px);
+      min-height: 100dvh;
+    }
+
+    .mono {
+      font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app-shell {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 12px 14px 16px;
+    }
+
+    header.topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: 1px solid var(--outline);
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    .brand-sub {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--primary);
+      display: inline-block;
+      box-shadow: 0 0 0 3px var(--primary-container);
+    }
+
+    .icon-btn {
+      height: 40px;
+      min-width: 40px;
+      border-radius: 12px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 600;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 18px;
+      padding: 12px;
+      box-shadow: var(--shadow);
+      margin-bottom: 10px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--surface-container);
+      border: 1px solid var(--outline);
+      border-radius: 12px;
+      padding: 3px;
+      gap: 3px;
+    }
+
+    .segmented button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 9px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .segmented button.active {
+      background: var(--surface);
+      color: var(--primary);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .month-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 12px;
+      padding: 3px;
+    }
+
+    .month-bar button {
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .month-bar button:disabled { opacity: 0.35; cursor: default; }
+
+    .month-label {
+      min-width: 118px;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 14px;
+      padding: 9px 10px;
+      text-align: center;
+    }
+
+    .kpi-val {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--primary);
+      line-height: 1.1;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .member-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    @media (max-width: 340px) {
+      .member-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    .member-tile {
+      border: 1px solid var(--outline);
+      background: var(--surface-low);
+      border-radius: 12px;
+      padding: 7px 4px;
+      text-align: center;
+      cursor: pointer;
+      transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .member-tile.selected {
+      background: var(--primary-container);
+      border-color: var(--primary);
+      color: var(--on-primary-container);
+    }
+
+    .member-tile-name {
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .member-tile-val {
+      font-size: 17px;
+      font-weight: 700;
+      margin-top: 2px;
+      line-height: 1.1;
+    }
+
+    .detail-box {
+      background: var(--surface-low);
+      border: 1px solid var(--outline);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+
+    .detail-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .detail-name { font-size: 15px; font-weight: 700; }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .mini-stat {
+      background: var(--surface);
+      border: 1px solid var(--outline);
+      border-radius: 10px;
+      padding: 6px 4px;
+      text-align: center;
+    }
+
+    .mini-stat-v { font-size: 15px; font-weight: 700; }
+    .mini-stat-l { font-size: 10px; color: var(--muted); }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 74px 1fr 34px;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 0;
+      cursor: pointer;
+    }
+
+    .bar-name {
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bar-track {
+      height: 10px;
+      border-radius: 999px;
+      background: var(--surface-container);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--primary);
+      transition: width 0.25s ease;
+    }
+
+    .bar-fill.secondary { background: var(--secondary); }
+
+    .bar-val {
+      font-size: 12px;
+      font-weight: 700;
+      text-align: right;
+    }
+
+    /* Matrix table */
+    .table-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border-radius: 14px;
+      border: 1px solid var(--outline);
+      background: var(--surface);
+    }
+
+    table.matrix {
+      border-collapse: separate;
+      border-spacing: 0;
+      width: max-content;
+      min-width: 100%;
+      font-size: 12px;
+    }
+
+    table.matrix th, table.matrix td {
+      padding: 0;
+      text-align: center;
+      border-bottom: 1px solid var(--outline);
+      height: 36px;
+    }
+
+    table.matrix thead th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-low);
+      font-weight: 700;
+      font-size: 11px;
+      z-index: 2;
+      height: 40px;
+    }
+
+    table.matrix .sticky-left {
+      position: sticky;
+      left: 0;
+      z-index: 3;
+      background: var(--surface);
+      text-align: left;
+      padding: 0 10px;
+      min-width: 84px;
+      max-width: 104px;
+      font-weight: 600;
+      border-right: 1px solid var(--outline);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    table.matrix thead .sticky-left { background: var(--surface-low); z-index: 4; }
+
+    table.matrix .sticky-right {
+      position: sticky;
+      right: 0;
+      z-index: 3;
+      background: var(--row-total-bg);
+      color: var(--on-row-total);
+      min-width: 46px;
+      font-weight: 700;
+      border-left: 1px solid var(--outline);
+    }
+
+    table.matrix thead .sticky-right { z-index: 4; }
+
+    table.matrix td.day-cell, table.matrix th.day-head {
+      width: 32px;
+      min-width: 32px;
+    }
+
+    table.matrix td.stripe { background: var(--row-stripe); }
+    table.matrix td.weekend, table.matrix th.weekend { background: var(--weekend); }
+    table.matrix td.today { background: var(--today-tint); }
+    table.matrix th.today { background: var(--today-badge); color: #FFFFFF; }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      font-weight: 700;
+      font-size: 12px;
+    }
+
+    .chip-1 { background: var(--cell-1); color: var(--on-cell-1); }
+    .chip-2 { background: var(--cell-2); color: var(--on-cell-2); }
+
+    table.matrix tfoot td {
+      background: var(--surface-container);
+      font-weight: 700;
+      border-bottom: 0;
+    }
+
+    /* Setup / error */
+    .center-card {
+      max-width: 440px;
+      margin: 40px auto;
+      text-align: center;
+      padding: 24px 20px;
+    }
+
+    .center-card img {
+      width: 68px;
+      height: 68px;
+      border-radius: 18px;
+      margin-bottom: 12px;
+      border: 1px solid var(--outline);
+    }
+
+    .input-box {
+      width: 100%;
+      height: 46px;
+      border-radius: 12px;
+      border: 1px solid var(--outline);
+      background: var(--surface-low);
+      color: var(--text);
+      padding: 0 12px;
+      font-size: 14px;
+      margin: 10px 0;
+    }
+
+    .btn-primary {
+      width: 100%;
+      height: 46px;
+      border: 0;
+      border-radius: 12px;
+      background: var(--primary);
+      color: var(--on-primary);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .notice-error {
+      background: var(--error-bg);
+      color: var(--error);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+
+    .muted-note {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    nav.bottom-nav {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--outline);
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      padding: 6px 16px calc(env(safe-area-inset-bottom) + 6px);
+      z-index: 20;
+    }
+
+    nav.bottom-nav button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 6px;
+      border-radius: 12px;
+      cursor: pointer;
+    }
+
+    nav.bottom-nav button.active {
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icon-192.png" alt="IDOB Sayılar" />
+        <div>
+          <div class="brand-title" id="boardTitle">IDOB Sayılar</div>
+          <div class="brand-sub">
+            <span class="live-dot" id="liveDot"></span>
+            <span id="statusText">Salt okunur canlı görünüm</span>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button class="icon-btn" id="themeBtn" type="button" aria-label="Tema değiştir">◐</button>
+        <button class="icon-btn" id="changeBoardBtn" type="button" aria-label="Pano değiştir">⊞</button>
+      </div>
+    </header>
+
+    <div id="setupView" class="card center-card hidden">
+      <img src="./icon-192.png" alt="IDOB Sayılar" />
+      <h2 style="margin:0 0 6px; font-size:20px;">Canlı İzleyici</h2>
+      <p class="muted-note" style="margin:0 0 12px;">
+        Android uygulamasındaki <b>Ayarlar → Bulut &amp; Web İzleyici</b> bölümünden paylaşılan bağlantıya tıklayın veya pano kodunu aşağıya yapıştırın.
+      </p>
+      <div id="setupError" class="notice-error hidden"></div>
+      <input id="boardCodeInput" class="input-box mono" placeholder="idob-xxxxxxxxxxxxxxxxxxxx" autocomplete="off" />
+      <button id="openBoardBtn" class="btn-primary" type="button">Tabloyu Aç</button>
+      <p class="muted-note" style="margin-top:14px;">
+        iPhone'da Safari ile açtıktan sonra <b>Paylaş → Ana Ekrana Ekle</b> seçeneğiyle uygulama gibi kullanabilirsiniz.
+      </p>
+    </div>
+
+    <div id="errorBanner" class="notice-error hidden"></div>
+
+    <main id="mainView" class="hidden">
+      <section id="summaryTab">
+        <div class="controls-row">
+          <div class="segmented" role="tablist">
+            <button id="scopeAllBtn" class="active" type="button">Genel</button>
+            <button id="scopeMonthBtn" type="button">Seçili Ay</button>
+          </div>
+          <div id="summaryMonthBar" class="month-bar hidden">
+            <button id="sumPrevBtn" type="button" aria-label="Önceki ay">‹</button>
+            <span class="month-label" id="sumMonthLabel">—</span>
+            <button id="sumNextBtn" type="button" aria-label="Sonraki ay">›</button>
+          </div>
+        </div>
+
+        <div class="kpi-strip">
+          <div class="kpi">
+            <div class="kpi-val mono" id="kpiTotal">0</div>
+            <div class="kpi-label">Toplam Sayı</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-val mono" id="kpiAvg">0,0</div>
+            <div class="kpi-label">Kişi Başı Ort.</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-val mono" id="kpiDays">0</div>
+            <div class="kpi-label">Aktif Gün</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <span style="font-size:13px; font-weight:700;">Kişi Toplamları</span>
+            <span class="muted-note" id="rangeLabel"></span>
+          </div>
+          <div id="memberGrid" class="member-grid"></div>
+        </div>
+
+        <div id="memberDetailBox" class="detail-box hidden"></div>
+
+        <div class="card">
+          <div style="font-size:13px; font-weight:700; margin-bottom:6px;">Dağılım</div>
+          <div id="barsContainer"></div>
+        </div>
+      </section>
+
+      <section id="matrixTab" class="hidden">
+        <div class="controls-row">
+          <div class="month-bar">
+            <button id="matPrevBtn" type="button" aria-label="Önceki ay">‹</button>
+            <span class="month-label" id="matMonthLabel">—</span>
+            <button id="matNextBtn" type="button" aria-label="Sonraki ay">›</button>
+          </div>
+          <span class="muted-note" id="matGrandLabel">Toplam: 0</span>
+        </div>
+        <div class="table-wrap">
+          <table class="matrix" id="matrixTable"></table>
+        </div>
+        <p class="muted-note" style="margin:8px 2px 0;">
+          Salt okunur görünümdür. Değişiklikler Android uygulamasından yapıldığında burası otomatik güncellenir.
+        </p>
+      </section>
+    </main>
+  </div>
+
+  <nav class="bottom-nav hidden" id="bottomNav">
+    <button id="tabSummaryBtn" class="active" type="button">Özet</button>
+    <button id="tabMatrixBtn" type="button">Tablo</button>
+  </nav>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+    import { getFirestore, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyAyuGgevJfaGbYBVWNqVKwiGA9ZIAQmk_Y",
+      projectId: "gen-lang-client-0463691968",
+      storageBucket: "gen-lang-client-0463691968.firebasestorage.app",
+      messagingSenderId: "1059866681438"
+    };
+    const DATABASE_ID = "ai-studio-android-kadrosay-4430e92d-2cb4-47d4-b6d1-2760a863bc9d";
+
+    const MONTHS_TR = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
+    const DAYS_TR = ["Paz","Pzt","Sal","Çar","Per","Cum","Cmt"];
+
+    const app = initializeApp(FIREBASE_CONFIG);
+    const db = getFirestore(app, DATABASE_ID);
+
+    const state = {
+      shareId: null,
+      board: null,
+      monthData: null,
+      selectedMonthKey: null,
+      scope: "all", // all | month
+      tab: "summary", // summary | matrix
+      selectedMemberId: null,
+      unsubBoard: null,
+      unsubMonth: null
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined && text !== null) node.textContent = String(text);
+      return node;
+    }
+
+    function fmtMonthKey(key) {
+      if (!key || !key.includes("-")) return "—";
+      const [y, m] = key.split("-").map(Number);
+      return `${MONTHS_TR[(m - 1) % 12] || ""} ${y}`;
+    }
+
+    function fmtShortDate(iso) {
+      if (!iso) return "";
+      const [y, m, d] = iso.split("-").map(Number);
+      if (!y || !m || !d) return "";
+      return `${d} ${MONTHS_TR[m - 1].slice(0, 3)}`;
+    }
+
+    function fmtTime(ts) {
+      if (!ts || typeof ts.toDate !== "function") return "";
+      const d = ts.toDate();
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mi = String(d.getMinutes()).padStart(2, "0");
+      return `${dd}.${mm} ${hh}:${mi}`;
+    }
+
+    function applyTheme(mode) {
+      if (mode === "light" || mode === "dark") {
+        document.documentElement.setAttribute("data-theme", mode);
+        localStorage.setItem("idob_theme", mode);
+      } else {
+        document.documentElement.removeAttribute("data-theme");
+        localStorage.removeItem("idob_theme");
+      }
+    }
+
+    const savedTheme = localStorage.getItem("idob_theme");
+    if (savedTheme === "light" || savedTheme === "dark") applyTheme(savedTheme);
+
+    $("themeBtn").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme");
+      if (!cur) applyTheme("dark");
+      else if (cur === "dark") applyTheme("light");
+      else applyTheme(null);
+    });
+
+    function showSetup(errMsg) {
+      $("setupView").classList.remove("hidden");
+      $("mainView").classList.add("hidden");
+      $("bottomNav").classList.add("hidden");
+      $("errorBanner").classList.add("hidden");
+      if (errMsg) {
+        $("setupError").textContent = errMsg;
+        $("setupError").classList.remove("hidden");
+      } else {
+        $("setupError").classList.add("hidden");
+      }
+      if (state.shareId) $("boardCodeInput").value = state.shareId;
+    }
+
+    function stopListeners() {
+      if (state.unsubBoard) { state.unsubBoard(); state.unsubBoard = null; }
+      if (state.unsubMonth) { state.unsubMonth(); state.unsubMonth = null; }
+    }
+
+    function connectBoard(rawId) {
+      const id = (rawId || "").trim();
+      if (!/^[a-zA-Z0-9_-]{12,64}$/.test(id)) {
+        showSetup("Geçerli bir pano kodu girin (ör. idob-...).");
+        return;
+      }
+      stopListeners();
+      state.shareId = id;
+      state.board = null;
+      state.monthData = null;
+      state.selectedMemberId = null;
+      localStorage.setItem("idob_share_id", id);
+
+      const url = new URL(window.location.href);
+      url.searchParams.set("board", id);
+      window.history.replaceState({}, "", url.toString());
+
+      $("setupView").classList.add("hidden");
+      $("errorBanner").classList.add("hidden");
+      $("statusText").textContent = "Canlı bağlantı kuruluyor…";
+
+      state.unsubBoard = onSnapshot(
+        doc(db, "sharedBoards", id),
+        (snap) => {
+          if (!snap.exists()) {
+            $("errorBanner").textContent = "Bu pano bulunamadı.";
+            $("errorBanner").classList.remove("hidden");
+            $("mainView").classList.add("hidden");
+            $("bottomNav").classList.add("hidden");
+            return;
+          }
+          const data = snap.data();
+          state.board = data;
+          $("errorBanner").classList.add("hidden");
+          $("mainView").classList.remove("hidden");
+          $("bottomNav").classList.remove("hidden");
+          $("boardTitle").textContent = data.title || "IDOB Sayılar";
+          const updated = fmtTime(data.updatedAt);
+          $("statusText").textContent = updated
+            ? `Canlı · Son güncelleme ${updated}`
+            : "Canlı · Salt Okunur";
+
+          const keys = Array.isArray(data.monthKeys) ? data.monthKeys : [];
+          if (keys.length > 0 && (!state.selectedMonthKey || !keys.includes(state.selectedMonthKey))) {
+            subscribeMonth(keys[keys.length - 1]);
+          } else if (keys.length === 0) {
+            if (state.unsubMonth) { state.unsubMonth(); state.unsubMonth = null; }
+            state.selectedMonthKey = null;
+            state.monthData = null;
+          }
+          render();
+        },
+        (err) => {
+          console.warn("Board snapshot error:", err);
+          $("statusText").textContent = "Bağlantı yok veya kapalı";
+          $("errorBanner").textContent = "Bu pano şu an paylaşıma kapalı veya kod geçersiz.";
+          $("errorBanner").classList.remove("hidden");
+          $("mainView").classList.add("hidden");
+          $("bottomNav").classList.add("hidden");
+        }
+      );
+    }
+
+    function subscribeMonth(monthKey) {
+      if (state.unsubMonth) { state.unsubMonth(); state.unsubMonth = null; }
+      state.selectedMonthKey = monthKey;
+      state.monthData = null;
+      if (!state.shareId || !monthKey) return;
+      state.unsubMonth = onSnapshot(
+        doc(db, "sharedBoards", state.shareId, "months", monthKey),
+        (snap) => {
+          state.monthData = snap.exists() ? snap.data() : null;
+          render();
+        },
+        (err) => {
+          console.warn("Month snapshot error:", err);
+        }
+      );
+    }
+
+    function computeMonthStats(members, monthData) {
+      const counts = (monthData && monthData.counts) || {};
+      const byMember = {};
+      const activeDates = new Set();
+      let grand = 0;
+
+      for (const m of members) {
+        byMember[String(m.id)] = { total: 0, activeDays: 0, singleDays: 0, doubleDays: 0 };
+      }
+
+      for (const [key, val] of Object.entries(counts)) {
+        const [mid, dayStr] = key.split("_");
+        const c = Number(val) || 0;
+        if (c <= 0) continue;
+        grand += c;
+        activeDates.add(Number(dayStr));
+        if (!byMember[mid]) byMember[mid] = { total: 0, activeDays: 0, singleDays: 0, doubleDays: 0 };
+        byMember[mid].total += c;
+        byMember[mid].activeDays += 1;
+        if (c === 1) byMember[mid].singleDays += 1;
+        else byMember[mid].doubleDays += 1;
+      }
+
+      return { byMember, grand, activeDays: activeDates.size };
+    }
+
+    function renderSummary(members, monthKeys) {
+      const board = state.board;
+      const isMonth = state.scope === "month" && monthKeys.length > 0;
+      $("scopeAllBtn").classList.toggle("active", !isMonth);
+      $("scopeMonthBtn").classList.toggle("active", isMonth);
+      $("summaryMonthBar").classList.toggle("hidden", !isMonth);
+
+      const mIdx = monthKeys.indexOf(state.selectedMonthKey);
+      $("sumMonthLabel").textContent = fmtMonthKey(state.selectedMonthKey);
+      $("sumPrevBtn").disabled = mIdx <= 0;
+      $("sumNextBtn").disabled = mIdx < 0 || mIdx >= monthKeys.length - 1;
+
+      let grand = 0;
+      let activeDays = 0;
+      let memberStats = {};
+
+      if (isMonth) {
+        const ms = computeMonthStats(members, state.monthData);
+        grand = ms.grand;
+        activeDays = ms.activeDays;
+        memberStats = ms.byMember;
+        $("rangeLabel").textContent = fmtMonthKey(state.selectedMonthKey);
+      } else {
+        grand = Number(board.allTimeGrandTotal) || 0;
+        activeDays = Number(board.allTimeActiveDays) || 0;
+        const t = board.memberTotals || {};
+        const a = board.memberActiveDays || {};
+        const s = board.memberSingleDays || {};
+        const d = board.memberDoubleDays || {};
+        for (const m of members) {
+          const k = String(m.id);
+          memberStats[k] = {
+            total: Number(t[k]) || 0,
+            activeDays: Number(a[k]) || 0,
+            singleDays: Number(s[k]) || 0,
+            doubleDays: Number(d[k]) || 0
+          };
+        }
+        const f = fmtShortDate(board.allTimeFirstDate);
+        const l = fmtShortDate(board.allTimeLastDate);
+        $("rangeLabel").textContent = f && l ? (f === l ? f : `${f} – ${l}`) : "Henüz kayıt yok";
+      }
+
+      const avg = members.length > 0 ? (grand / members.length) : 0;
+      $("kpiTotal").textContent = String(grand);
+      $("kpiAvg").textContent = avg.toFixed(1).replace(".", ",");
+      $("kpiDays").textContent = String(activeDays);
+
+      // Member Grid
+      const grid = $("memberGrid");
+      grid.replaceChildren();
+      for (const m of members) {
+        const st = memberStats[String(m.id)] || { total: 0 };
+        const tile = el("button", "member-tile" + (state.selectedMemberId === m.id ? " selected" : ""));
+        tile.type = "button";
+        tile.appendChild(el("div", "member-tile-name", m.name));
+        tile.appendChild(el("div", "member-tile-val mono", st.total));
+        tile.addEventListener("click", () => {
+          state.selectedMemberId = state.selectedMemberId === m.id ? null : m.id;
+          render();
+        });
+        grid.appendChild(tile);
+      }
+
+      // Inline detail card
+      const detail = $("memberDetailBox");
+      const sel = members.find((m) => m.id === state.selectedMemberId);
+      if (sel) {
+        const st = memberStats[String(sel.id)] || { total: 0, activeDays: 0, singleDays: 0, doubleDays: 0 };
+        const share = grand > 0 ? ((st.total / grand) * 100).toFixed(1).replace(".", ",") : "0,0";
+        detail.replaceChildren();
+        const head = el("div", "detail-head");
+        head.appendChild(el("span", "detail-name", sel.name));
+        const closeBtn = el("button", "icon-btn", "✕");
+        closeBtn.type = "button";
+        closeBtn.style.height = "30px";
+        closeBtn.style.minWidth = "30px";
+        closeBtn.addEventListener("click", () => {
+          state.selectedMemberId = null;
+          render();
+        });
+        head.appendChild(closeBtn);
+        detail.appendChild(head);
+
+        const dg = el("div", "detail-grid");
+        const stats = [
+          [st.total, "Toplam"],
+          [st.activeDays, "Aktif Gün"],
+          [st.singleDays, "1'lik Gün"],
+          [st.doubleDays, "2'lik Gün"]
+        ];
+        for (const [v, l] of stats) {
+          const box = el("div", "mini-stat");
+          box.appendChild(el("div", "mini-stat-v mono", v));
+          box.appendChild(el("div", "mini-stat-l", l));
+          dg.appendChild(box);
+        }
+        detail.appendChild(dg);
+        detail.appendChild(el("div", "muted-note", `Genel pay: %${share}`)).style.marginTop = "6px";
+        detail.classList.remove("hidden");
+      } else {
+        detail.classList.add("hidden");
+      }
+
+      // Distribution bars
+      const bars = $("barsContainer");
+      bars.replaceChildren();
+      const sorted = [...members].sort((a, b) => {
+        const ta = (memberStats[String(a.id)]?.total) || 0;
+        const tb = (memberStats[String(b.id)]?.total) || 0;
+        return tb - ta || a.displayOrder - b.displayOrder;
+      });
+      const maxVal = Math.max(1, ...sorted.map((m) => memberStats[String(m.id)]?.total || 0));
+      sorted.forEach((m, idx) => {
+        const total = memberStats[String(m.id)]?.total || 0;
+        const row = el("div", "bar-row");
+        row.appendChild(el("div", "bar-name", m.name));
+        const track = el("div", "bar-track");
+        const fill = el("div", "bar-fill" + (idx >= 3 ? " secondary" : ""));
+        fill.style.width = `${Math.round((total / maxVal) * 100)}%`;
+        track.appendChild(fill);
+        row.appendChild(track);
+        row.appendChild(el("div", "bar-val mono", total));
+        row.addEventListener("click", () => {
+          state.selectedMemberId = state.selectedMemberId === m.id ? null : m.id;
+          render();
+        });
+        bars.appendChild(row);
+      });
+    }
+
+    function renderMatrix(members, monthKeys) {
+      const mIdx = monthKeys.indexOf(state.selectedMonthKey);
+      $("matMonthLabel").textContent = monthKeys.length ? fmtMonthKey(state.selectedMonthKey) : "Kayıt yok";
+      $("matPrevBtn").disabled = mIdx <= 0;
+      $("matNextBtn").disabled = mIdx < 0 || mIdx >= monthKeys.length - 1;
+
+      const table = $("matrixTable");
+      table.replaceChildren();
+      const md = state.monthData;
+      if (!md) {
+        $("matGrandLabel").textContent = "Toplam: 0";
+        const tr = el("tr");
+        const td = el("td", "muted-note", "Bu ay için kayıt bulunmuyor.");
+        td.style.padding = "24px";
+        tr.appendChild(td);
+        table.appendChild(tr);
+        return;
+      }
+
+      const year = Number(md.year);
+      const month = Number(md.month);
+      const daysInMonth = Number(md.daysInMonth) || 30;
+      const counts = md.counts || {};
+      const now = new Date();
+      const todayDay = (now.getFullYear() === year && now.getMonth() + 1 === month) ? now.getDate() : -1;
+
+      $("matGrandLabel").textContent = `Toplam: ${Number(md.grandTotal) || 0}`;
+
+      const thead = el("thead");
+      const hrow = el("tr");
+      hrow.appendChild(el("th", "sticky-left", "Kişi"));
+      const isWeekend = [];
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dow = new Date(year, month - 1, d).getDay();
+        const wk = dow === 0 || dow === 6;
+        isWeekend[d] = wk;
+        const th = el("th", "day-head" + (d === todayDay ? " today" : wk ? " weekend" : ""));
+        th.appendChild(el("div", "mono", d));
+        const sub = el("div", "", DAYS_TR[dow]);
+        sub.style.fontSize = "9px";
+        sub.style.fontWeight = "500";
+        sub.style.opacity = "0.75";
+        th.appendChild(sub);
+        hrow.appendChild(th);
+      }
+      hrow.appendChild(el("th", "sticky-right", "Top."));
+      thead.appendChild(hrow);
+      table.appendChild(thead);
+
+      const tbody = el("tbody");
+      const dayTotals = new Array(daysInMonth + 1).fill(0);
+      let grand = 0;
+
+      members.forEach((m, rIdx) => {
+        const tr = el("tr");
+        const nameTd = el("td", "sticky-left" + (rIdx % 2 === 1 ? " stripe" : ""), m.name);
+        tr.appendChild(nameTd);
+        let rowTotal = 0;
+        for (let d = 1; d <= daysInMonth; d++) {
+          const v = Number(counts[`${m.id}_${d}`]) || 0;
+          rowTotal += v;
+          dayTotals[d] += v;
+          const cls = "day-cell" + (d === todayDay ? " today" : isWeekend[d] ? " weekend" : (rIdx % 2 === 1 ? " stripe" : ""));
+          const td = el("td", cls);
+          if (v > 0) {
+            td.appendChild(el("span", "chip mono " + (v >= 2 ? "chip-2" : "chip-1"), v));
+          }
+          tr.appendChild(td);
+        }
+        grand += rowTotal;
+        tr.appendChild(el("td", "sticky-right mono", rowTotal));
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+
+      const tfoot = el("tfoot");
+      const frow = el("tr");
+      frow.appendChild(el("td", "sticky-left", "Gün Top."));
+      for (let d = 1; d <= daysInMonth; d++) {
+        frow.appendChild(el("td", "day-cell mono", dayTotals[d] > 0 ? dayTotals[d] : ""));
+      }
+      frow.appendChild(el("td", "sticky-right mono", grand));
+      tfoot.appendChild(frow);
+      table.appendChild(tfoot);
+    }
+
+    function render() {
+      if (!state.board) return;
+      const members = Array.isArray(state.board.members)
+        ? [...state.board.members].sort((a, b) => (a.displayOrder || 0) - (b.displayOrder || 0))
+        : [];
+      const monthKeys = Array.isArray(state.board.monthKeys) ? [...state.board.monthKeys].sort() : [];
+
+      $("summaryTab").classList.toggle("hidden", state.tab !== "summary");
+      $("matrixTab").classList.toggle("hidden", state.tab !== "matrix");
+      $("tabSummaryBtn").classList.toggle("active", state.tab === "summary");
+      $("tabMatrixBtn").classList.toggle("active", state.tab === "matrix");
+
+      if (state.tab === "summary") renderSummary(members, monthKeys);
+      else renderMatrix(members, monthKeys);
+    }
+
+    function stepMonth(delta) {
+      const keys = Array.isArray(state.board?.monthKeys) ? [...state.board.monthKeys].sort() : [];
+      const idx = keys.indexOf(state.selectedMonthKey);
+      const nextIdx = idx + delta;
+      if (nextIdx >= 0 && nextIdx < keys.length) subscribeMonth(keys[nextIdx]);
+    }
+
+    $("scopeAllBtn").addEventListener("click", () => { state.scope = "all"; render(); });
+    $("scopeMonthBtn").addEventListener("click", () => { state.scope = "month"; render(); });
+    $("tabSummaryBtn").addEventListener("click", () => { state.tab = "summary"; render(); });
+    $("tabMatrixBtn").addEventListener("click", () => { state.tab = "matrix"; render(); });
+    $("sumPrevBtn").addEventListener("click", () => stepMonth(-1));
+    $("sumNextBtn").addEventListener("click", () => stepMonth(1));
+    $("matPrevBtn").addEventListener("click", () => stepMonth(-1));
+    $("matNextBtn").addEventListener("click", () => stepMonth(1));
+    $("changeBoardBtn").addEventListener("click", () => { stopListeners(); showSetup(); });
+    $("openBoardBtn").addEventListener("click", () => connectBoard($("boardCodeInput").value));
+    $("boardCodeInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") connectBoard($("boardCodeInput").value);
+    });
+
+    // Startup: check URL ?board= first, then localStorage
+    const params = new URLSearchParams(window.location.search);
+    const initialId = params.get("board") || localStorage.getItem("idob_share_id");
+    if (initialId) connectBoard(initialId);
+    else showSetup();
+  </script>
+</body>
+</html>

@@ -30,6 +30,9 @@ interface KadroDao {
     @Query("SELECT COUNT(*) FROM work_entries WHERE count > 0")
     fun observeTotalNonZeroRecords(): Flow<Int>
 
+    @Query("SELECT * FROM work_entries WHERE count > 0 ORDER BY year ASC, month ASC, day ASC, memberId ASC")
+    fun observeAllNonZeroEntries(): Flow<List<WorkEntryEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertEntry(entry: WorkEntryEntity)
 

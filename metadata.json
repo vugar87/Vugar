@@ -1,5 +1,5 @@
 {
-  "name": "Kadro Sayım",
+  "name": "IDOB Sayılar",
   "description": "12 kişilik ekip için günlük manuel çalışma ve çalma sayısı takip, ay sonu özet, JSON yedekleme ve Excel (.xlsx) aktarım uygulaması.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

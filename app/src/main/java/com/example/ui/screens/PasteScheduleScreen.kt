@@ -4,7 +4,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,18 +103,12 @@ fun PasteScheduleScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Column {
-                        Text(
-                            text = "WhatsApp Aktar",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "Haftalık programı yapıştırın; günler ve 1/2 sayıları otomatik ayrıştırılsın.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Haftalık programı yapıştırın; günler ve 1/2 sayıları otomatik ayrıştırılsın.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
                 }
 
                 // Paste Input Card
@@ -148,7 +140,7 @@ fun PasteScheduleScreen(
                                     .testTag("whatsapp_input_field"),
                                 placeholder = {
                                     Text(
-                                        text = "Örn: 22 Aralık Salı saat 20:00 Bora Yaren Vugar Deniz...",
+                                        text = "Metni yapıştır",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 },
@@ -284,7 +276,7 @@ fun PasteScheduleScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Kişi etiketine dokunarak 1 → 2 → sil düzenleyin",
+                                        text = "Düzenleme gerekirse aktardıktan sonra Tablo sekmesinden yapabilirsiniz",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                                         modifier = Modifier.weight(1f)
@@ -304,51 +296,12 @@ fun PasteScheduleScreen(
                         }
                     }
 
-                    // Parsed Day Cards
+                    // Parsed Day Cards (read-only preview)
                     items(parsedDays, key = { "${it.month}_${it.day}" }) { daySchedule ->
                         ParsedDayPreviewCard(
                             schedule = daySchedule,
                             year = state.selectedYear,
-                            membersById = membersById,
-                            onCycleMember = { memberId ->
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                parsedDays = parsedDays.map { item ->
-                                    if (item.day == daySchedule.day && item.month == daySchedule.month) {
-                                        val updated = item.countsByMemberId.toMutableMap()
-                                        when (updated[memberId]) {
-                                            1 -> updated[memberId] = 2
-                                            2 -> updated.remove(memberId)
-                                            else -> updated[memberId] = 1
-                                        }
-                                        item.copy(
-                                            countsByMemberId = updated,
-                                            isEmptyDay = updated.isEmpty()
-                                        )
-                                    } else {
-                                        item
-                                    }
-                                }
-                            },
-                            onAddEveryoneOne = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                parsedDays = parsedDays.map { item ->
-                                    if (item.day == daySchedule.day && item.month == daySchedule.month) {
-                                        val updated = linkedMapOf<Int, Int>()
-                                        state.members.sortedBy { it.displayOrder }.forEach { member ->
-                                            val current = item.countsByMemberId[member.id] ?: 0
-                                            updated[member.id] = (current + 1).coerceIn(1, 2)
-                                        }
-                                        item.copy(
-                                            countsByMemberId = updated,
-                                            isEmptyDay = false,
-                                            eventCount = item.eventCount + 1,
-                                            hasEveryoneKeyword = true
-                                        )
-                                    } else {
-                                        item
-                                    }
-                                }
-                            }
+                            membersById = membersById
                         )
                     }
                 } else {
@@ -443,9 +396,7 @@ fun PasteScheduleScreen(
 private fun ParsedDayPreviewCard(
     schedule: ParsedDaySchedule,
     year: Int,
-    membersById: Map<Int, TeamMemberEntity>,
-    onCycleMember: (Int) -> Unit,
-    onAddEveryoneOne: () -> Unit
+    membersById: Map<Int, TeamMemberEntity>
 ) {
     val ledger = LocalLedgerColors.current
     val dayShort = DateUtils.shortDayLabel(year, schedule.month, schedule.day)
@@ -495,52 +446,28 @@ private fun ParsedDayPreviewCard(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (schedule.isEmptyDay) {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    }
                 ) {
-                    Surface(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { onAddEveryoneOne() }
-                            .testTag("preview_everyone_btn_${schedule.day}"),
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
-                    ) {
-                        Text(
-                            text = "Herkes +1",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (schedule.isEmptyDay) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                    Text(
+                        text = if (schedule.isEmptyDay) {
+                            "Boş"
                         } else {
-                            MaterialTheme.colorScheme.primaryContainer
-                        }
-                    ) {
-                        Text(
-                            text = if (schedule.isEmptyDay) {
-                                "Boş"
-                            } else {
-                                "${schedule.countsByMemberId.size} kişi"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (schedule.isEmptyDay) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            },
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                        )
-                    }
+                            "${schedule.countsByMemberId.size} kişi"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (schedule.isEmptyDay) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
                 }
             }
 
@@ -574,8 +501,6 @@ private fun ParsedDayPreviewCard(
                         val isTwo = count >= 2
                         Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onCycleMember(memberId) }
                                 .testTag("preview_chip_${schedule.day}_$memberId"),
                             shape = RoundedCornerShape(12.dp),
                             color = if (isTwo) ledger.cellLevel3 else ledger.cellLevel1,

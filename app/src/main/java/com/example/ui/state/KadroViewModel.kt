@@ -48,7 +48,7 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
 
     private val initialToday = DateUtils.currentYearMonthDay()
     private val selectedYearMonth = MutableStateFlow(initialToday.first to initialToday.second)
-    private val sortModeFlow = MutableStateFlow(SummarySortMode.TOTAL_DESC)
+    private val summaryScopeFlow = MutableStateFlow(SummaryScope.ALL_TIME)
     private val editingCellFlow = MutableStateFlow<EditingCell?>(null)
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
@@ -91,16 +91,20 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
             Triple(ym, members, entries)
         },
         combine(
-            sortModeFlow,
+            repository.summarySortModeName,
             repository.themeMode,
             repository.cellTapMode,
             editingCellFlow,
             repository.totalNonZeroRecords
-        ) { sort, theme, tapMode, editing, allTimeCount ->
+        ) { sortName, theme, tapMode, editing, allTimeCount ->
+            val sort = SummarySortMode.entries.firstOrNull { it.name == sortName } ?: SummarySortMode.ORDER
             MetaBundle(sort, theme, tapMode, editing, allTimeCount)
         },
-        combine(canUndoFlow, canRedoFlow) { canUndo, canRedo -> canUndo to canRedo }
-    ) { (ym, members, entries), meta, historyFlags ->
+        combine(canUndoFlow, canRedoFlow, summaryScopeFlow) { canUndo, canRedo, scope ->
+            Triple(canUndo, canRedo, scope)
+        },
+        repository.allNonZeroEntries
+    ) { (ym, members, entries), meta, historyAndScope, allEntries ->
         val year = ym.first
         val month = ym.second
         val daysInMonth = DateUtils.daysInMonth(year, month)
@@ -119,6 +123,96 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // All-time cumulative aggregates up to the last recorded day
+        val allTimeMemberTotals = HashMap<Int, Int>(members.size)
+        val allTimeMemberActiveDays = HashMap<Int, Int>(members.size)
+        val allTimeMemberMaxSingleDay = HashMap<Int, Int>(members.size)
+        val allTimeMemberSingleDays = HashMap<Int, Int>(members.size)
+        val allTimeMemberDoubleDays = HashMap<Int, Int>(members.size)
+        val allTimeMemberLastDates = HashMap<Int, RecordedDate>(members.size)
+        // memberId -> (year, month) -> [total, activeDays, singleDays, doubleDays]
+        val memberMonthAccum = HashMap<Int, MutableMap<Pair<Int, Int>, IntArray>>(members.size)
+        val activeDates = HashSet<RecordedDate>()
+        val monthTotalsMap = linkedMapOf<Pair<Int, Int>, Int>()
+        var allTimeGrandTotal = 0
+        var firstDate: RecordedDate? = null
+        var lastDate: RecordedDate? = null
+
+        for (entry in allEntries) {
+            val c = entry.count.coerceIn(0, 2)
+            if (c <= 0) continue
+            val recDate = RecordedDate(entry.year, entry.month, entry.day)
+            if (firstDate == null || recDate < firstDate) firstDate = recDate
+            if (lastDate == null || recDate > lastDate) lastDate = recDate
+
+            activeDates.add(recDate)
+            allTimeGrandTotal += c
+            allTimeMemberTotals[entry.memberId] = (allTimeMemberTotals[entry.memberId] ?: 0) + c
+            allTimeMemberActiveDays[entry.memberId] = (allTimeMemberActiveDays[entry.memberId] ?: 0) + 1
+            if (c > (allTimeMemberMaxSingleDay[entry.memberId] ?: 0)) {
+                allTimeMemberMaxSingleDay[entry.memberId] = c
+            }
+            if (c == 1) {
+                allTimeMemberSingleDays[entry.memberId] = (allTimeMemberSingleDays[entry.memberId] ?: 0) + 1
+            } else {
+                allTimeMemberDoubleDays[entry.memberId] = (allTimeMemberDoubleDays[entry.memberId] ?: 0) + 1
+            }
+            val prevLast = allTimeMemberLastDates[entry.memberId]
+            if (prevLast == null || recDate > prevLast) {
+                allTimeMemberLastDates[entry.memberId] = recDate
+            }
+            val monthKey = entry.year to entry.month
+            monthTotalsMap[monthKey] = (monthTotalsMap[monthKey] ?: 0) + c
+
+            val perMemberMap = memberMonthAccum.getOrPut(entry.memberId) { HashMap() }
+            val stats = perMemberMap.getOrPut(monthKey) { IntArray(4) }
+            stats[0] += c
+            stats[1] += 1
+            if (c == 1) stats[2] += 1 else stats[3] += 1
+        }
+
+        val allTimeMemberMonthlyStats = memberMonthAccum.mapValues { (_, byMonth) ->
+            byMonth.entries
+                .sortedWith(compareByDescending<Map.Entry<Pair<Int, Int>, IntArray>> { it.key.first }.thenByDescending { it.key.second })
+                .map { (ymKey, arr) ->
+                    MemberMonthStat(
+                        year = ymKey.first,
+                        month = ymKey.second,
+                        total = arr[0],
+                        activeDays = arr[1],
+                        singleDays = arr[2],
+                        doubleDays = arr[3]
+                    )
+                }
+        }
+
+        val allTimeMonthTotals = monthTotalsMap.entries
+            .sortedWith(compareBy({ it.key.first }, { it.key.second }))
+            .map { (k, total) -> MonthTotalPoint(k.first, k.second, total) }
+
+        val chartYear = lastDate?.year ?: year
+        val chartMonth = lastDate?.month ?: month
+        val lastRecordedMonthDaysInMonth = DateUtils.daysInMonth(chartYear, chartMonth)
+        val lastRecordedMonthDayTotals = HashMap<Int, Int>()
+        var lastRecordedMonthLastDay = 0
+        if (lastDate != null) {
+            for (entry in allEntries) {
+                if (entry.year == chartYear && entry.month == chartMonth && entry.day in 1..lastRecordedMonthDaysInMonth) {
+                    val c = entry.count.coerceIn(0, 2)
+                    if (c > 0) {
+                        lastRecordedMonthDayTotals[entry.day] = (lastRecordedMonthDayTotals[entry.day] ?: 0) + c
+                        if (entry.day > lastRecordedMonthLastDay) lastRecordedMonthLastDay = entry.day
+                    }
+                }
+            }
+        }
+        val (todayY, todayM, todayD) = DateUtils.currentYearMonthDay()
+        val lastRecordedMonthTodayDay = if (todayY == chartYear && todayM == chartMonth && todayD in 1..lastRecordedMonthDaysInMonth) {
+            todayD
+        } else {
+            null
+        }
+
         KadroUiState(
             selectedYear = year,
             selectedMonth = month,
@@ -129,12 +223,30 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
             dayTotals = dayTotals,
             grandTotal = grandTotal,
             totalNonZeroRecordsAllTime = meta.allTimeCount,
+            allTimeMemberTotals = allTimeMemberTotals,
+            allTimeMemberActiveDays = allTimeMemberActiveDays,
+            allTimeMemberMaxSingleDay = allTimeMemberMaxSingleDay,
+            allTimeMemberSingleDays = allTimeMemberSingleDays,
+            allTimeMemberDoubleDays = allTimeMemberDoubleDays,
+            allTimeMemberLastDates = allTimeMemberLastDates,
+            allTimeMemberMonthlyStats = allTimeMemberMonthlyStats,
+            allTimeGrandTotal = allTimeGrandTotal,
+            allTimeActiveDayCount = activeDates.size,
+            allTimeFirstDate = firstDate,
+            allTimeLastDate = lastDate,
+            allTimeMonthTotals = allTimeMonthTotals,
+            lastRecordedMonthDayTotals = lastRecordedMonthDayTotals,
+            lastRecordedMonthDaysInMonth = lastRecordedMonthDaysInMonth,
+            lastRecordedMonthLastDay = lastRecordedMonthLastDay,
+            lastRecordedMonthTitle = DateUtils.monthYearTitle(chartYear, chartMonth),
+            lastRecordedMonthTodayDay = lastRecordedMonthTodayDay,
             sortMode = meta.sortMode,
+            summaryScope = historyAndScope.third,
             themeMode = meta.themeMode,
             cellTapMode = meta.tapMode,
             editingCell = meta.editingCell,
-            canUndo = historyFlags.first,
-            canRedo = historyFlags.second,
+            canUndo = historyAndScope.first,
+            canRedo = historyAndScope.second,
             isLoading = members.isEmpty()
         )
     }.stateIn(
@@ -293,7 +405,13 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSortMode(mode: SummarySortMode) {
-        sortModeFlow.value = mode
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.setSummarySortModeName(mode.name)
+        }
+    }
+
+    fun setSummaryScope(scope: SummaryScope) {
+        summaryScopeFlow.value = scope
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -319,6 +437,16 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.updateAllMembers(updatedMembers)
             _events.tryEmit(UiEvent.Snackbar("Kadro isimleri kaydedildi."))
+        }
+    }
+
+    fun reorderRoster(reorderedMembers: List<TeamMemberEntity>) {
+        val normalized = reorderedMembers.mapIndexed { index, member ->
+            member.copy(displayOrder = index + 1)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateAllMembers(normalized)
+            _events.tryEmit(UiEvent.Snackbar("Kadro sıralaması güncellendi."))
         }
     }
 
@@ -348,6 +476,25 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
             }
             repository.clearMonth(year, month)
             _events.tryEmit(UiEvent.Snackbar("$title kayıtları sıfırlandı."))
+        }
+    }
+
+    fun clearAllEntries() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = repository.getAllEntriesOnce()
+            val changes = existing
+                .filter { it.count > 0 }
+                .map { CellChange(it.memberId, it.year, it.month, it.day, it.count.coerceIn(0, 2), 0) }
+            if (changes.isNotEmpty()) {
+                pushHistory(
+                    HistoryAction(
+                        label = "Tüm kayıtları sıfırlama",
+                        changes = changes
+                    )
+                )
+            }
+            repository.clearAllEntries()
+            _events.tryEmit(UiEvent.Snackbar("Tüm ayların kayıtları sıfırlandı."))
         }
     }
 
@@ -600,6 +747,153 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
     fun currentPdfFileName(): String {
         val state = uiState.value
         return DateUtils.pdfFileName(state.selectedYear, state.selectedMonth)
+    }
+
+    fun currentSummaryExcelFileName(): String {
+        val state = uiState.value
+        return if (state.summaryScope == SummaryScope.SELECTED_MONTH) {
+            val slug = DateUtils.excelFileName(state.selectedYear, state.selectedMonth).removeSuffix(".xlsx")
+            "${slug}_ozet.xlsx"
+        } else {
+            val last = state.allTimeLastDate
+            val (y, m, d) = if (last != null) Triple(last.year, last.month, last.day) else DateUtils.currentYearMonthDay()
+            DateUtils.summaryExcelFileName(y, m, d)
+        }
+    }
+
+    fun currentSummaryPdfFileName(): String {
+        val state = uiState.value
+        return if (state.summaryScope == SummaryScope.SELECTED_MONTH) {
+            val slug = DateUtils.pdfFileName(state.selectedYear, state.selectedMonth).removeSuffix(".pdf")
+            "${slug}_ozet.pdf"
+        } else {
+            val last = state.allTimeLastDate
+            val (y, m, d) = if (last != null) Triple(last.year, last.month, last.day) else DateUtils.currentYearMonthDay()
+            DateUtils.summaryPdfFileName(y, m, d)
+        }
+    }
+
+    private fun activeSummaryExportData(state: KadroUiState): Pair<String, List<MemberSummaryRow>> =
+        if (state.summaryScope == SummaryScope.SELECTED_MONTH) {
+            state.monthTitle to state.selectedMonthSummaryRows
+        } else {
+            state.allTimeRangeLabel to state.summaryRows
+        }
+
+    fun exportSummaryExcelToUri(uri: Uri) {
+        val state = uiState.value
+        val (label, rows) = activeSummaryExportData(state)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val resolver = getApplication<Application>().contentResolver
+                resolver.openOutputStream(uri)?.use { out ->
+                    XlsxExporter.writeSummaryWorkbook(
+                        outputStream = out,
+                        rangeLabel = label,
+                        rows = rows
+                    )
+                } ?: error("Dosya akışı açılamadı.")
+                val msg = if (state.summaryScope == SummaryScope.SELECTED_MONTH) {
+                    "${state.monthTitle} kişi toplamları Excel (.xlsx) olarak kaydedildi."
+                } else {
+                    "Genel kişi toplamları Excel (.xlsx) olarak kaydedildi."
+                }
+                _events.tryEmit(UiEvent.Snackbar(msg))
+            } catch (e: Exception) {
+                _events.tryEmit(
+                    UiEvent.Snackbar("Özet Excel kaydedilemedi: ${e.localizedMessage ?: "Bilinmeyen hata"}")
+                )
+            }
+        }
+    }
+
+    fun shareSummaryExcel() {
+        val state = uiState.value
+        val (label, rows) = activeSummaryExportData(state)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val exportDir = File(getApplication<Application>().cacheDir, "exports")
+                if (!exportDir.exists()) exportDir.mkdirs()
+                val fileName = currentSummaryExcelFileName()
+                val targetFile = File(exportDir, fileName)
+                FileOutputStream(targetFile).use { out ->
+                    XlsxExporter.writeSummaryWorkbook(
+                        outputStream = out,
+                        rangeLabel = label,
+                        rows = rows
+                    )
+                }
+                _events.tryEmit(
+                    UiEvent.ShareFile(
+                        file = targetFile,
+                        mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        chooserTitle = "$label Kişi Toplamları Excel Paylaş"
+                    )
+                )
+            } catch (e: Exception) {
+                _events.tryEmit(
+                    UiEvent.Snackbar("Özet Excel hazırlanamadı: ${e.localizedMessage ?: "Hata"}")
+                )
+            }
+        }
+    }
+
+    fun exportSummaryPdfToUri(uri: Uri) {
+        val state = uiState.value
+        val (label, rows) = activeSummaryExportData(state)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val resolver = getApplication<Application>().contentResolver
+                resolver.openOutputStream(uri)?.use { out ->
+                    PdfExporter.writeSummaryPdf(
+                        outputStream = out,
+                        rangeLabel = label,
+                        rows = rows
+                    )
+                } ?: error("Dosya akışı açılamadı.")
+                val msg = if (state.summaryScope == SummaryScope.SELECTED_MONTH) {
+                    "${state.monthTitle} kişi toplamları PDF olarak kaydedildi."
+                } else {
+                    "Genel kişi toplamları PDF olarak kaydedildi."
+                }
+                _events.tryEmit(UiEvent.Snackbar(msg))
+            } catch (e: Exception) {
+                _events.tryEmit(
+                    UiEvent.Snackbar("Özet PDF kaydedilemedi: ${e.localizedMessage ?: "Bilinmeyen hata"}")
+                )
+            }
+        }
+    }
+
+    fun shareSummaryPdf() {
+        val state = uiState.value
+        val (label, rows) = activeSummaryExportData(state)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val exportDir = File(getApplication<Application>().cacheDir, "exports")
+                if (!exportDir.exists()) exportDir.mkdirs()
+                val fileName = currentSummaryPdfFileName()
+                val targetFile = File(exportDir, fileName)
+                FileOutputStream(targetFile).use { out ->
+                    PdfExporter.writeSummaryPdf(
+                        outputStream = out,
+                        rangeLabel = label,
+                        rows = rows
+                    )
+                }
+                _events.tryEmit(
+                    UiEvent.ShareFile(
+                        file = targetFile,
+                        mimeType = "application/pdf",
+                        chooserTitle = "$label Kişi Toplamları PDF Paylaş"
+                    )
+                )
+            } catch (e: Exception) {
+                _events.tryEmit(
+                    UiEvent.Snackbar("Özet PDF hazırlanamadı: ${e.localizedMessage ?: "Hata"}")
+                )
+            }
+        }
     }
 
     fun currentBackupFileName(): String = DateUtils.backupFileName()
