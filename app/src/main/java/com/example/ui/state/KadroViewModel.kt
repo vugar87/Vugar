@@ -69,9 +69,13 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
         val navigateToYearMonth: Pair<Int, Int>? = null
     )
 
+    private val pendingEditsFlow = MutableStateFlow<Map<CellCoord, Int>>(emptyMap())
+
     private val historyLock = Any()
     private val undoStack = ArrayDeque<HistoryAction>()
     private val redoStack = ArrayDeque<HistoryAction>()
+    private val draftUndoStack = ArrayDeque<CellChange>()
+    private val draftRedoStack = ArrayDeque<CellChange>()
     private val canUndoFlow = MutableStateFlow(false)
     private val canRedoFlow = MutableStateFlow(false)
     private val maxHistorySize = 50
@@ -100,8 +104,8 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
             val sort = SummarySortMode.entries.firstOrNull { it.name == sortName } ?: SummarySortMode.ORDER
             MetaBundle(sort, theme, tapMode, editing, allTimeCount)
         },
-        combine(canUndoFlow, canRedoFlow, summaryScopeFlow) { canUndo, canRedo, scope ->
-            Triple(canUndo, canRedo, scope)
+        combine(canUndoFlow, canRedoFlow, summaryScopeFlow, pendingEditsFlow) { canUndo, canRedo, scope, pending ->
+            HistoryScopePendingBundle(canUndo, canRedo, scope, pending)
         },
         repository.allNonZeroEntries
     ) { (ym, members, entries), meta, historyAndScope, allEntries ->
@@ -241,12 +245,13 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
             lastRecordedMonthTitle = DateUtils.monthYearTitle(chartYear, chartMonth),
             lastRecordedMonthTodayDay = lastRecordedMonthTodayDay,
             sortMode = meta.sortMode,
-            summaryScope = historyAndScope.third,
+            summaryScope = historyAndScope.summaryScope,
             themeMode = meta.themeMode,
             cellTapMode = meta.tapMode,
             editingCell = meta.editingCell,
-            canUndo = historyAndScope.first,
-            canRedo = historyAndScope.second,
+            canUndo = historyAndScope.canUndo,
+            canRedo = historyAndScope.canRedo,
+            pendingEdits = historyAndScope.pendingEdits,
             isLoading = members.isEmpty()
         )
     }.stateIn(
@@ -267,6 +272,42 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
         val allTimeCount: Int
     )
 
+    private data class HistoryScopePendingBundle(
+        val canUndo: Boolean,
+        val canRedo: Boolean,
+        val summaryScope: SummaryScope,
+        val pendingEdits: Map<CellCoord, Int>
+    )
+
+    private fun refreshHistoryFlags() {
+        canUndoFlow.value = draftUndoStack.isNotEmpty() || undoStack.isNotEmpty()
+        canRedoFlow.value = draftRedoStack.isNotEmpty() || redoStack.isNotEmpty()
+    }
+
+    private fun clearDrafts() {
+        synchronized(historyLock) {
+            draftUndoStack.clear()
+            draftRedoStack.clear()
+            pendingEditsFlow.value = emptyMap()
+            refreshHistoryFlags()
+        }
+    }
+
+    private fun clearDraftsForMonths(months: Set<Pair<Int, Int>>) {
+        if (months.isEmpty()) return
+        synchronized(historyLock) {
+            val filteredEdits = pendingEditsFlow.value.filterKeys { (it.year to it.month) !in months }
+            pendingEditsFlow.value = filteredEdits
+            val remainingUndo = draftUndoStack.filter { (it.year to it.month) !in months }
+            draftUndoStack.clear()
+            draftUndoStack.addAll(remainingUndo)
+            val remainingRedo = draftRedoStack.filter { (it.year to it.month) !in months }
+            draftRedoStack.clear()
+            draftRedoStack.addAll(remainingRedo)
+            refreshHistoryFlags()
+        }
+    }
+
     private fun pushHistory(action: HistoryAction) {
         if (action.changes.isEmpty()) return
         synchronized(historyLock) {
@@ -275,18 +316,133 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
                 undoStack.removeFirst()
             }
             redoStack.clear()
-            canUndoFlow.value = undoStack.isNotEmpty()
-            canRedoFlow.value = false
+            refreshHistoryFlags()
         }
     }
 
+    private fun stageCellEdit(memberId: Int, year: Int, month: Int, day: Int, newCount: Int) {
+        val state = uiState.value
+        val clamped = newCount.coerceIn(0, 2)
+        val coord = CellCoord(year, month, day, memberId)
+        val savedCount = if (year == state.selectedYear && month == state.selectedMonth) {
+            (state.countsByKey[memberId to day] ?: 0).coerceIn(0, 2)
+        } else {
+            0
+        }
+        val currentDisplayed = (pendingEditsFlow.value[coord] ?: savedCount).coerceIn(0, 2)
+        if (clamped == currentDisplayed) return
+
+        synchronized(historyLock) {
+            draftUndoStack.addLast(CellChange(memberId, year, month, day, currentDisplayed, clamped))
+            if (draftUndoStack.size > maxHistorySize) {
+                draftUndoStack.removeFirst()
+            }
+            draftRedoStack.clear()
+            val updated = pendingEditsFlow.value.toMutableMap()
+            if (clamped == savedCount && year == state.selectedYear && month == state.selectedMonth) {
+                updated.remove(coord)
+            } else {
+                updated[coord] = clamped
+            }
+            pendingEditsFlow.value = updated
+            refreshHistoryFlags()
+        }
+    }
+
+    private fun applyDraftValue(memberId: Int, year: Int, month: Int, day: Int, targetCount: Int) {
+        val state = uiState.value
+        val clamped = targetCount.coerceIn(0, 2)
+        val coord = CellCoord(year, month, day, memberId)
+        val updated = pendingEditsFlow.value.toMutableMap()
+        if (year == state.selectedYear && month == state.selectedMonth) {
+            val savedCount = (state.countsByKey[memberId to day] ?: 0).coerceIn(0, 2)
+            if (clamped == savedCount) updated.remove(coord) else updated[coord] = clamped
+        } else {
+            updated[coord] = clamped
+        }
+        pendingEditsFlow.value = updated
+    }
+
+    fun savePendingEdits(onComplete: (() -> Unit)? = null) {
+        val snapshot = synchronized(historyLock) {
+            val current = pendingEditsFlow.value
+            if (current.isEmpty()) {
+                onComplete?.invoke()
+                return
+            }
+            current.toMap()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val touchedMonths = snapshot.keys.map { it.year to it.month }.distinct()
+            val savedMap = mutableMapOf<CellCoord, Int>()
+            for ((y, m) in touchedMonths) {
+                repository.getEntriesForMonthOnce(y, m).forEach { entry ->
+                    savedMap[CellCoord(y, m, entry.day, entry.memberId)] = entry.count.coerceIn(0, 2)
+                }
+            }
+
+            val diffChanges = mutableListOf<CellChange>()
+            val entriesToWrite = mutableListOf<WorkEntryEntity>()
+            for ((coord, newCount) in snapshot) {
+                val oldCount = savedMap[coord] ?: 0
+                val clamped = newCount.coerceIn(0, 2)
+                if (oldCount != clamped) {
+                    diffChanges.add(CellChange(coord.memberId, coord.year, coord.month, coord.day, oldCount, clamped))
+                    entriesToWrite.add(WorkEntryEntity(coord.memberId, coord.year, coord.month, coord.day, clamped))
+                }
+            }
+
+            if (entriesToWrite.isNotEmpty()) {
+                repository.applyCellValueBatch(entriesToWrite)
+                pushHistory(
+                    HistoryAction(
+                        label = "Tablo kaydı (${diffChanges.size} hücre)",
+                        changes = diffChanges
+                    )
+                )
+            }
+            clearDrafts()
+            val msg = if (entriesToWrite.isNotEmpty()) {
+                "${entriesToWrite.size} değişiklik kaydedildi."
+            } else {
+                "Kaydedilecek yeni değişiklik yok."
+            }
+            _events.tryEmit(UiEvent.Snackbar(msg))
+            if (onComplete != null) {
+                withContext(Dispatchers.Main) {
+                    onComplete()
+                }
+            }
+        }
+    }
+
+    fun discardPendingEdits() {
+        if (pendingEditsFlow.value.isEmpty()) return
+        clearDrafts()
+        _events.tryEmit(UiEvent.Snackbar("Kaydedilmemiş değişiklikler iptal edildi."))
+    }
+
     fun undo() {
+        val draftChange = synchronized(historyLock) {
+            if (draftUndoStack.isNotEmpty()) {
+                val popped = draftUndoStack.removeLast()
+                draftRedoStack.addLast(popped)
+                applyDraftValue(popped.memberId, popped.year, popped.month, popped.day, popped.oldCount)
+                refreshHistoryFlags()
+                popped
+            } else {
+                null
+            }
+        }
+        if (draftChange != null) {
+            return
+        }
+
         val action = synchronized(historyLock) {
             if (undoStack.isEmpty()) return
             val popped = undoStack.removeLast()
             redoStack.addLast(popped)
-            canUndoFlow.value = undoStack.isNotEmpty()
-            canRedoFlow.value = redoStack.isNotEmpty()
+            refreshHistoryFlags()
             popped
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -304,12 +460,26 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun redo() {
+        val draftChange = synchronized(historyLock) {
+            if (draftRedoStack.isNotEmpty()) {
+                val popped = draftRedoStack.removeLast()
+                draftUndoStack.addLast(popped)
+                applyDraftValue(popped.memberId, popped.year, popped.month, popped.day, popped.newCount)
+                refreshHistoryFlags()
+                popped
+            } else {
+                null
+            }
+        }
+        if (draftChange != null) {
+            return
+        }
+
         val action = synchronized(historyLock) {
             if (redoStack.isEmpty()) return
             val popped = redoStack.removeLast()
             undoStack.addLast(popped)
-            canUndoFlow.value = undoStack.isNotEmpty()
-            canRedoFlow.value = redoStack.isNotEmpty()
+            refreshHistoryFlags()
             popped
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -349,7 +519,7 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onCellTap(member: TeamMemberEntity, day: Int) {
         val state = uiState.value
-        val current = (state.countsByKey[member.id to day] ?: 0).coerceIn(0, 2)
+        val current = state.displayedCount(member.id, day).coerceIn(0, 2)
         when (state.cellTapMode) {
             CellTapMode.QUICK_INCREMENT -> {
                 val next = when (current) {
@@ -357,17 +527,7 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
                     1 -> 2
                     else -> 0
                 }
-                val year = state.selectedYear
-                val month = state.selectedMonth
-                pushHistory(
-                    HistoryAction(
-                        label = null,
-                        changes = listOf(CellChange(member.id, year, month, day, current, next))
-                    )
-                )
-                viewModelScope.launch(Dispatchers.IO) {
-                    repository.setCount(member.id, year, month, day, next)
-                }
+                stageCellEdit(member.id, state.selectedYear, state.selectedMonth, day, next)
             }
             CellTapMode.OPEN_EDITOR -> {
                 editingCellFlow.value = EditingCell(member = member, day = day, currentCount = current)
@@ -377,8 +537,8 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onCellLongPress(member: TeamMemberEntity, day: Int) {
         val state = uiState.value
-        val current = state.countsByKey[member.id to day] ?: 0
-        editingCellFlow.value = EditingCell(member = member, day = day, currentCount = current.coerceIn(0, 2))
+        val current = state.displayedCount(member.id, day).coerceIn(0, 2)
+        editingCellFlow.value = EditingCell(member = member, day = day, currentCount = current)
     }
 
     fun dismissCellEditor() {
@@ -387,21 +547,7 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCellCount(memberId: Int, day: Int, count: Int) {
         val state = uiState.value
-        val year = state.selectedYear
-        val month = state.selectedMonth
-        val clamped = count.coerceIn(0, 2)
-        val current = (state.countsByKey[memberId to day] ?: 0).coerceIn(0, 2)
-        if (clamped != current) {
-            pushHistory(
-                HistoryAction(
-                    label = null,
-                    changes = listOf(CellChange(memberId, year, month, day, current, clamped))
-                )
-            )
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.setCount(memberId, year, month, day, clamped)
-        }
+        stageCellEdit(memberId, state.selectedYear, state.selectedMonth, day, count)
     }
 
     fun setSortMode(mode: SummarySortMode) {
@@ -475,6 +621,7 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             repository.clearMonth(year, month)
+            clearDraftsForMonths(setOf(year to month))
             _events.tryEmit(UiEvent.Snackbar("$title kayıtları sıfırlandı."))
         }
     }
@@ -494,6 +641,7 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             repository.clearAllEntries()
+            clearDrafts()
             _events.tryEmit(UiEvent.Snackbar("Tüm ayların kayıtları sıfırlandı."))
         }
     }
@@ -550,6 +698,7 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
                 clearEmptyDays = clearEmptyDays,
                 emptyDays = emptyDays
             )
+            clearDraftsForMonths(touchedMonths.map { year to it }.toSet())
 
             val targetMonth = detectedMonth ?: days.first().month
             if (diffChanges.isNotEmpty()) {
@@ -721,6 +870,7 @@ class KadroViewModel(application: Application) : AndroidViewModel(application) {
                 when (val result = JsonBackupManager.parse(text)) {
                     is BackupParseResult.Success -> {
                         repository.restoreBackup(result.payload)
+                        clearDrafts()
                         _events.tryEmit(
                             UiEvent.Snackbar(
                                 "Yedek geri yüklendi (${result.payload.entries.size} kayıt)."

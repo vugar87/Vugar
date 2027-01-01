@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Today
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.ButtonDefaults
@@ -87,6 +90,7 @@ fun MatrixScreen(
     onToggleTapMode: (CellTapMode) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
+    onSavePendingEdits: () -> Unit,
     onExportExcel: () -> Unit,
     onExportPdf: () -> Unit,
     onSharePdf: () -> Unit,
@@ -100,6 +104,7 @@ fun MatrixScreen(
     val ledger = LocalLedgerColors.current
     val haptics = LocalHapticFeedback.current
     var showExportDialog by rememberSaveable { mutableStateOf(false) }
+    val matrixTotals = state.matrixMemberTotals
 
     // Gently scroll to today when opening the current month
     LaunchedEffect(state.selectedYear, state.selectedMonth) {
@@ -129,11 +134,11 @@ fun MatrixScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Compact utility strip: Tap mode switch, Today jump, Undo/Redo
+        // Compact utility strip: Tap mode switch, Today jump, Save / Undo / Redo
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             FilterChip(
                 selected = state.cellTapMode == CellTapMode.QUICK_INCREMENT,
@@ -147,8 +152,9 @@ fun MatrixScreen(
                 },
                 label = {
                     Text(
-                        text = if (state.cellTapMode == CellTapMode.QUICK_INCREMENT) "1 / 2" else "Seçim",
+                        text = if (state.cellTapMode == CellTapMode.QUICK_INCREMENT) "1/2" else "Seçim",
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
@@ -183,7 +189,14 @@ fun MatrixScreen(
                         }
                     }
                 },
-                label = { Text("Bugün", maxLines = 1) },
+                label = {
+                    Text(
+                        text = "Bugün",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Today,
@@ -204,9 +217,64 @@ fun MatrixScreen(
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (state.hasUnsavedChanges) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                )
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onSavePendingEdits()
+                        },
+                        enabled = state.hasUnsavedChanges,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
+                            .background(
+                                if (state.hasUnsavedChanges) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                } else {
+                                    Color.Transparent
+                                }
+                            )
+                            .testTag("matrix_save_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Save,
+                                contentDescription = if (state.hasUnsavedChanges) {
+                                    "Değişiklikleri kaydet (${state.unsavedChangeCount})"
+                                } else {
+                                    "Kaydedilecek değişiklik yok"
+                                },
+                                tint = if (state.hasUnsavedChanges) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                }
+                            )
+                            if (state.hasUnsavedChanges) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.secondary)
+                                )
+                            }
+                        }
+                    }
+
+                    VerticalDivider(
+                        modifier = Modifier.height(22.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+
                     IconButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -423,7 +491,8 @@ fun MatrixScreen(
                                 }
                                 Row {
                                     for (day in 1..state.daysInMonth) {
-                                        val count = state.countsByKey[member.id to day] ?: 0
+                                        val count = state.displayedCount(member.id, day)
+                                        val isUnsaved = state.isCellUnsaved(member.id, day)
                                         val isToday = state.todayDayOfMonth == day
                                         val isWeekend = DateUtils.isWeekend(
                                             state.selectedYear,
@@ -434,6 +503,7 @@ fun MatrixScreen(
                                             memberName = member.name,
                                             day = day,
                                             count = count,
+                                            isUnsaved = isUnsaved,
                                             isToday = isToday,
                                             isWeekend = isWeekend,
                                             baseRowBg = baseRowBg,
@@ -458,7 +528,7 @@ fun MatrixScreen(
                         // Pinned Right Row Total Column
                         Column(modifier = Modifier.width(TotalColumnWidth)) {
                             state.members.forEach { member ->
-                                val rowTotal = state.memberTotals[member.id] ?: 0
+                                val rowTotal = matrixTotals[member.id] ?: 0
                                 Box(
                                     modifier = Modifier
                                         .width(TotalColumnWidth)
@@ -492,7 +562,7 @@ fun MatrixScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Subtle hint & single unified PDF / Excel export button
+        // Permanent bottom action bar with Export button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -557,6 +627,7 @@ private fun MatrixCountCell(
     memberName: String,
     day: Int,
     count: Int,
+    isUnsaved: Boolean,
     isToday: Boolean,
     isWeekend: Boolean,
     baseRowBg: Color,
@@ -584,10 +655,21 @@ private fun MatrixCountCell(
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
     }
 
+    val unsavedBorderModifier = if (isUnsaved) {
+        Modifier.border(
+            width = 1.5.dp,
+            color = MaterialTheme.colorScheme.secondary,
+            shape = RoundedCornerShape(6.dp)
+        )
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = Modifier
             .size(DayCellSize)
             .background(cellBg)
+            .then(unsavedBorderModifier)
             .clip(RoundedCornerShape(4.dp))
             .combinedClickable(
                 onClick = onClick,
@@ -607,5 +689,15 @@ private fun MatrixCountCell(
             color = textColor,
             maxLines = 1
         )
+        if (isUnsaved) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.secondary)
+            )
+        }
     }
 }

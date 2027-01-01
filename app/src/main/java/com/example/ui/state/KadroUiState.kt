@@ -31,6 +31,13 @@ data class EditingCell(
     val currentCount: Int
 )
 
+data class CellCoord(
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val memberId: Int
+)
+
 data class RecordedDate(
     val year: Int,
     val month: Int,
@@ -106,8 +113,37 @@ data class KadroUiState(
     val editingCell: EditingCell? = null,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    val pendingEdits: Map<CellCoord, Int> = emptyMap(),
     val isLoading: Boolean = true,
 ) {
+    val unsavedChangeCount: Int
+        get() = pendingEdits.size
+
+    val hasUnsavedChanges: Boolean
+        get() = pendingEdits.isNotEmpty()
+
+    fun isCellUnsaved(memberId: Int, day: Int): Boolean =
+        pendingEdits.containsKey(CellCoord(selectedYear, selectedMonth, day, memberId))
+
+    fun displayedCount(memberId: Int, day: Int): Int {
+        val coord = CellCoord(selectedYear, selectedMonth, day, memberId)
+        return pendingEdits[coord] ?: (countsByKey[memberId to day] ?: 0)
+    }
+
+    val matrixMemberTotals: Map<Int, Int>
+        get() {
+            if (pendingEdits.isEmpty()) return memberTotals
+            val totals = HashMap<Int, Int>(members.size)
+            for (member in members) {
+                var sum = 0
+                for (day in 1..daysInMonth) {
+                    sum += displayedCount(member.id, day).coerceIn(0, 2)
+                }
+                totals[member.id] = sum
+            }
+            return totals
+        }
+
     val isCurrentMonth: Boolean
         get() {
             val (y, m, _) = DateUtils.currentYearMonthDay()

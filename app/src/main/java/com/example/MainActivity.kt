@@ -1,6 +1,9 @@
 package com.example
 
+import android.app.Activity
 import android.content.ClipData
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -33,6 +36,8 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ContentPasteGo
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -44,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -118,8 +124,11 @@ private fun KadroSayimApp(viewModel: KadroViewModel) {
     )
     val cloudState by cloudViewModel.uiState.collectAsStateWithLifecycle()
     var currentTab by rememberSaveable { mutableStateOf(AppTab.MATRIX) }
+    var showExitUnsavedDialog by rememberSaveable { mutableStateOf(false) }
+    var isSavingAndExiting by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
 
     // Non-blocking silent sign-in check deferred until after initial window sync completes
     // so CredentialManager never stalls MainActivity's first SurfaceSyncGroup transaction.
@@ -229,9 +238,12 @@ private fun KadroSayimApp(viewModel: KadroViewModel) {
         }
     }
 
-    // Back gesture returns from secondary tabs to Matrix tab
+    // Back gesture returns from secondary tabs to Matrix tab, or prompts Save/Discard on exit
     BackHandler(enabled = currentTab != AppTab.MATRIX) {
         currentTab = AppTab.MATRIX
+    }
+    BackHandler(enabled = currentTab == AppTab.MATRIX && state.hasUnsavedChanges) {
+        showExitUnsavedDialog = true
     }
 
     val navItems = remember {
@@ -330,6 +342,7 @@ private fun KadroSayimApp(viewModel: KadroViewModel) {
                                 onToggleTapMode = viewModel::setCellTapMode,
                                 onUndo = viewModel::undo,
                                 onRedo = viewModel::redo,
+                                onSavePendingEdits = { viewModel.savePendingEdits() },
                                 onExportExcel = {
                                     excelCreateLauncher.launch(viewModel.currentExcelFileName())
                                 },
@@ -405,5 +418,53 @@ private fun KadroSayimApp(viewModel: KadroViewModel) {
                 }
             )
         }
+        if (showExitUnsavedDialog) {
+            AlertDialog(
+                onDismissRequest = {
+                    if (!isSavingAndExiting) {
+                        showExitUnsavedDialog = false
+                    }
+                },
+                title = { Text("Kaydedilmemiş Değişiklikler") },
+                text = {
+                    Text("Tabloda ${state.unsavedChangeCount} kaydedilmemiş değişiklik var. Çıkmadan önce kaydedilsin mi?")
+                },
+                dismissButton = {
+                    TextButton(
+                        enabled = !isSavingAndExiting,
+                        onClick = {
+                            showExitUnsavedDialog = false
+                            viewModel.discardPendingEdits()
+                            activity?.finish()
+                        },
+                        modifier = Modifier.testTag("exit_discard_button")
+                    ) {
+                        Text("Vazgeç")
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !isSavingAndExiting,
+                        onClick = {
+                            isSavingAndExiting = true
+                            viewModel.savePendingEdits {
+                                showExitUnsavedDialog = false
+                                isSavingAndExiting = false
+                                activity?.finish()
+                            }
+                        },
+                        modifier = Modifier.testTag("exit_save_button")
+                    ) {
+                        Text("Kaydet")
+                    }
+                }
+            )
+        }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
