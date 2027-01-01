@@ -70,6 +70,13 @@ class CloudSyncViewModel(
 
     private val auth: FirebaseAuth by lazy { authProvider() }
 
+    private fun authOrNull(): FirebaseAuth? = try {
+        auth
+    } catch (e: Exception) {
+        Log.w("CloudSyncVM", "Firebase Auth unavailable: ${e.message}")
+        null
+    }
+
     private val _uiState = MutableStateFlow(CloudSyncUiState())
     val uiState: StateFlow<CloudSyncUiState> = _uiState.asStateFlow()
 
@@ -101,7 +108,11 @@ class CloudSyncViewModel(
         }
 
         viewModelScope.launch {
-            val firebaseAuth = withContext(Dispatchers.IO) { auth }
+            val firebaseAuth = withContext(Dispatchers.IO) { authOrNull() }
+            if (firebaseAuth == null) {
+                _uiState.update { it.copy(status = SyncStatus.SIGNED_OUT, errorMessage = null) }
+                return@launch
+            }
             firebaseAuth.authStateFlow().collect { user ->
                 if (user == null || user.uid.isBlank()) {
                     stopSession()
@@ -221,7 +232,11 @@ class CloudSyncViewModel(
     }
 
     fun syncNow() {
-        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: run {
+        val firebaseAuth = authOrNull() ?: run {
+            _messages.tryEmit("Bulut yapılandırması eksik (google-services.json bulunamadı).")
+            return
+        }
+        val uid = firebaseAuth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: run {
             _messages.tryEmit("Önce Google ile giriş yapın.")
             return
         }
@@ -280,7 +295,7 @@ class CloudSyncViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             preferences.setCloudShareEnabled(enabled)
             _uiState.update { it.copy(shareEnabled = enabled) }
-            if (auth.currentUser == null || shareId.isNullOrBlank()) return@launch
+            if (authOrNull()?.currentUser == null || shareId.isNullOrBlank()) return@launch
             val res = cloudRepository.setShareEnabled(shareId, enabled)
             if (res.isSuccess) {
                 _messages.tryEmit(
@@ -296,7 +311,11 @@ class CloudSyncViewModel(
     }
 
     fun rotateShareLink() {
-        val uid = auth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: run {
+        val firebaseAuth = authOrNull() ?: run {
+            _messages.tryEmit("Bulut yapılandırması eksik (google-services.json bulunamadı).")
+            return
+        }
+        val uid = firebaseAuth.currentUser?.uid?.takeIf { it.isNotBlank() } ?: run {
             _messages.tryEmit("Önce Google ile giriş yapın.")
             return
         }
