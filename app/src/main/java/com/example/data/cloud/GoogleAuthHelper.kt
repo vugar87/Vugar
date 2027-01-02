@@ -163,13 +163,32 @@ fun onGoogleSignInClicked(
                 onAuthError("Beklenmeyen kimlik bilgisi türü.")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            val detail = e.errorMessage?.toString()?.trim().orEmpty()
+            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: $detail (${e.message})", e)
+            val isLikelyConfigError = detail.contains("28444") ||
+                detail.contains("developer", ignoreCase = true) ||
+                detail.contains("caller", ignoreCase = true) ||
+                detail.contains("sha", ignoreCase = true) ||
+                detail.contains("reauth", ignoreCase = true) ||
+                detail.contains("10:") ||
+                detail.contains("16:")
+            if (isLikelyConfigError) {
+                onAuthError("Google giriş doğrulanamadı (SHA-1/OAuth): $detail")
+            } else {
+                onAuthCancelled()
+            }
         } catch (e: CancellationException) {
             throw e
+        } catch (e: androidx.credentials.exceptions.GetCredentialException) {
+            val detail = e.errorMessage?.toString()?.takeIf { it.isNotBlank() } ?: e.localizedMessage
+            Log.e("Auth", "GetCredentialException [${e.type}]: $detail", e)
+            onAuthError("Giriş hatası (${e.type.substringAfterLast('.')}): ${detail ?: "Bilinmeyen hata"}")
+        } catch (e: com.google.firebase.auth.FirebaseAuthException) {
+            Log.e("Auth", "FirebaseAuthException [${e.errorCode}]: ${e.message}", e)
+            onAuthError("Firebase giriş hatası (${e.errorCode}): ${e.localizedMessage ?: "Bilinmeyen hata"}")
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Google ile giriş başarısız oldu.")
+            onAuthError("Giriş başarısız: ${e.localizedMessage ?: e.javaClass.simpleName}")
         }
     }
 }

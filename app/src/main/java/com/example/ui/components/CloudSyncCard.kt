@@ -78,6 +78,7 @@ fun CloudSyncCard(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var isSigningIn by remember { mutableStateOf(false) }
+    var signInError by remember { mutableStateOf<String?>(null) }
     var showUrlDialog by remember { mutableStateOf(false) }
     var showRotateDialog by remember { mutableStateOf(false) }
 
@@ -133,16 +134,19 @@ fun CloudSyncCard(
                 Button(
                     onClick = {
                         isSigningIn = true
+                        signInError = null
                         onGoogleSignInClicked(
                             context = context,
                             credentialManager = credentialManager,
                             scope = scope,
                             onAuthSuccess = {
                                 isSigningIn = false
+                                signInError = null
                                 onMessage("Google hesabına bağlanıldı. Eşitleme başlıyor.")
                             },
                             onAuthError = { msg ->
                                 isSigningIn = false
+                                signInError = msg
                                 onMessage(msg)
                             },
                             onAuthCancelled = {
@@ -173,6 +177,32 @@ fun CloudSyncCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Google ile Giriş Yap")
+                    }
+                }
+                signInError?.let { errText ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = errText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
                     }
                 }
             } else {
